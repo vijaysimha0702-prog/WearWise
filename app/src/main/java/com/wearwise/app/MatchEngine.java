@@ -1,0 +1,15 @@
+package com.wearwise.app;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+public final class MatchEngine {
+ public static final List<String> COLORS=List.of("Black","White","Grey","Beige","Brown","Blue","Navy","Green","Olive","Red","Pink","Purple","Yellow","Orange","Cream");
+ private static final Set<String> NEUTRAL=Set.of("Black","White","Grey","Beige","Brown","Navy","Cream");
+ private static final Map<String,List<String>> PAIRS=Map.of("Green",List.of("Beige","Cream","White","Brown"),"Olive",List.of("Beige","Cream","Black","White"),"Blue",List.of("White","Grey","Beige","Brown"),"Red",List.of("Black","White","Navy","Cream"),"Pink",List.of("Grey","White","Navy","Cream"),"Purple",List.of("Cream","Grey","White","Black"),"Yellow",List.of("Navy","Grey","White","Brown"),"Orange",List.of("Navy","Cream","Brown","White"));
+ public static List<String> suggestedColors(String color){return PAIRS.getOrDefault(color,List.of("White","Beige","Navy","Grey")).stream().filter(c->!c.equals(color)).collect(java.util.stream.Collectors.toList());}
+ public static int score(String a,String b){if(a.equals(b))return 72;if(suggestedColors(a).contains(b)||suggestedColors(b).contains(a))return 95;if(NEUTRAL.contains(a)||NEUTRAL.contains(b))return 86;return 55;}
+ public static String explanation(String a,String b){if(a.equals(b))return "Monochromatic pairing; vary textures for contrast.";if(score(a,b)>=90)return "A suggested coordinated colour pairing.";if(score(a,b)>=80)return "A neutral shade balances the outfit.";return "A bold colour combination; choose based on your taste.";}
+ public static List<String> categories(String source){return switch(source){case "Top"->List.of("Bottom","Footwear","Accessories");case "Bottom"->List.of("Top","Footwear","Accessories");case "Dress","Ethnic wear"->List.of("Footwear","Accessories","Outerwear");case "Footwear"->List.of("Top","Bottom","Accessories");default->List.of("Top","Bottom","Footwear");};}
+ public static String searchUrl(String retailer,String query){String q;try{q=URLEncoder.encode(query,"UTF-8");}catch(java.io.UnsupportedEncodingException e){throw new AssertionError(e);}return switch(retailer){case "Amazon"->"https://www.amazon.in/s?k="+q;case "Flipkart"->"https://www.flipkart.com/search?q="+q;case "Myntra"->"https://www.myntra.com/"+q.replace("+","-");default->throw new IllegalArgumentException("Unknown retailer");};}
+ private MatchEngine(){}
+}

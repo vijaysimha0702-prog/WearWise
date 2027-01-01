@@ -1,0 +1,24 @@
+package com.wearwise.app
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.content.ContentValues
+
+class Db(context:Context):SQLiteOpenHelper(context,"wearwise.db",null,1){
+ override fun onConfigure(db:SQLiteDatabase){db.setForeignKeyConstraintsEnabled(true)}
+ override fun onCreate(db:SQLiteDatabase){
+  db.execSQL("CREATE TABLE profiles(id INTEGER PRIMARY KEY, name TEXT NOT NULL, audience TEXT NOT NULL, size TEXT NOT NULL DEFAULT '', style TEXT NOT NULL DEFAULT '', budget INTEGER NOT NULL DEFAULT 2000, colors TEXT NOT NULL DEFAULT '', brands TEXT NOT NULL DEFAULT '')")
+  db.execSQL("CREATE TABLE garments(id INTEGER PRIMARY KEY, profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, name TEXT NOT NULL, category TEXT NOT NULL, color TEXT NOT NULL, pattern TEXT NOT NULL, photo TEXT NOT NULL DEFAULT '', hash TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL)")
+  db.execSQL("CREATE UNIQUE INDEX garment_photo_dedupe ON garments(profile_id,hash) WHERE hash <> ''")
+  db.execSQL("CREATE TABLE outfits(id INTEGER PRIMARY KEY, profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, name TEXT NOT NULL, anchor_id INTEGER REFERENCES garments(id) ON DELETE SET NULL, description TEXT NOT NULL, created INTEGER NOT NULL)")
+  db.execSQL("CREATE TABLE wear_history(id INTEGER PRIMARY KEY, outfit_id INTEGER NOT NULL REFERENCES outfits(id) ON DELETE CASCADE, worn_at INTEGER NOT NULL)")
+  db.execSQL("CREATE TABLE shopping(id INTEGER PRIMARY KEY, profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, retailer TEXT NOT NULL, query TEXT NOT NULL, url TEXT NOT NULL, created INTEGER NOT NULL)")
+  db.execSQL("INSERT INTO profiles(id,name,audience) VALUES(1,'My wardrobe','Adult')")
+ }
+ override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int){error("No schema migration for $oldVersion to $newVersion")}
+ fun insert(table:String,vararg fields:Pair<String,Any?>):Long= writableDatabase.insertOrThrow(table,null,values(*fields))
+ fun update(table:String,id:Long,vararg fields:Pair<String,Any?>){writableDatabase.update(table,values(*fields),"id=?",arrayOf(id.toString()))}
+ fun delete(table:String,id:Long){writableDatabase.delete(table,"id=?",arrayOf(id.toString()))}
+ fun rows(sql:String,vararg args:String):List<Map<String,String>> = readableDatabase.rawQuery(sql,args).use{c->buildList{while(c.moveToNext())add(c.columnNames.indices.associate{c.columnNames[it] to (c.getString(it)?:"")})}}
+ private fun values(vararg pairs:Pair<String,Any?>)=ContentValues().apply{pairs.forEach{(k,v)->when(v){null->putNull(k);is Int->put(k,v);is Long->put(k,v);else->put(k,v.toString())}}}
+}
