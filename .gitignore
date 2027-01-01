@@ -5,3 +5,6 @@ local.properties
 *.keystore
 __pycache__/
 *.db
+
+app/google-services.json
+*service-account*.json

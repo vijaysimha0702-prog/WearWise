@@ -1,0 +1,26 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function owner(uid) {
+   return request.auth != null && request.auth.uid == uid && request.auth.token.email_verified == true;
+  }
+  match /users/{uid}/devices/{deviceId} {
+   allow read: if owner(uid);
+   allow create, update: if owner(uid)
+    && request.resource.data.keys().hasOnly(['schema','recordCount','syncedAt'])
+    && request.resource.data.schema == 1
+    && request.resource.data.recordCount is int && request.resource.data.recordCount >= 0
+    && request.resource.data.recordCount <= 400
+    && request.resource.data.syncedAt == request.time;
+   match /records/{recordId} {
+    allow read, delete: if owner(uid);
+    allow create, update: if owner(uid)
+     && request.resource.data.keys().hasOnly(['kind','values','updatedAt'])
+     && request.resource.data.kind in ['profiles','garments','outfits','wear_history','shopping']
+     && request.resource.data.values is map
+     && request.resource.data.values.keys().hasOnly(['id','name','audience','size','style','budget','colors','brands','profile_id','category','color','pattern','created','anchor_id','description','outfit_id','worn_at','retailer','query','url'])
+     && request.resource.data.updatedAt == request.time;
+   }
+  }
+ }
+}

@@ -10,8 +10,11 @@ Native Kotlin Android source. A standalone package; does not alter Rural Company
 - Rule-based colour pairing and wardrobe-first matching; shopping links to retailer search results on Amazon India, Flipkart and Myntra; no fabricated prices, inventory, exact product links or affiliate tracking.
 - Saved outfit descriptions and usage history; offline wardrobe access.
 
+## Cloud metadata sync (configuration required)
+Firebase Email/Password sign-in, verified-email private Firestore records and manual per-device sync are implemented in source. Configuration and rules deployment are required; see docs/firestore-setup.md. No cloud photo upload or restore.
+
 ## Not yet implemented
-Real Firebase cloud/database sync or backup, Google/email/mobile OTP authentication, secure parent-managed online accounts, deep product catalog APIs and live pricing/rating/size inventory, automated full clothing detection, multiple-garment detection, background removal, fabric AI or virtual try-on. These must not be advertised as working. The current matching logic is deterministic, not a trained AI model; visual colour detection may be wrong. The camera integration obtains a thumbnail, not full-resolution capture. Retailer search links open apps or browsers if compatible; Myntra slug resolution must be verified on real devices.
+Production Firebase project and cloud deployment, automatic sync/restore, Google/mobile OTP authentication, secure parent-managed online accounts, deep product catalog APIs and live pricing/rating/size inventory, automated full clothing detection, multiple-garment detection, background removal, fabric AI or virtual try-on. These must not be advertised as working. The current matching logic is deterministic, not a trained AI model; visual colour detection may be wrong. The camera integration obtains a thumbnail, not full-resolution capture. Retailer search links open apps or browsers if compatible; Myntra slug resolution must be verified on real devices.
 
 All records and images remain in app-private local storage. App uninstall removes them. Profiles separate local data in software, not separate authenticated security boundaries. No personal data is uploaded. Do not use this prototype as a production children's service without consent and security review.
 

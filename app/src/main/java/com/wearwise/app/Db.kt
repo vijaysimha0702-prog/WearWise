@@ -20,5 +20,20 @@ class Db(context:Context):SQLiteOpenHelper(context,"wearwise.db",null,1){
  fun update(table:String,id:Long,vararg fields:Pair<String,Any?>){writableDatabase.update(table,values(*fields),"id=?",arrayOf(id.toString()))}
  fun delete(table:String,id:Long){writableDatabase.delete(table,"id=?",arrayOf(id.toString()))}
  fun rows(sql:String,vararg args:String):List<Map<String,String>> = readableDatabase.rawQuery(sql,args).use{c->buildList{while(c.moveToNext())add(c.columnNames.indices.associate{c.columnNames[it] to (c.getString(it)?:"")})}}
+ // Only structured records are synchronized; local photo paths and hashes never leave the phone.
+ fun cloudRecords():List<Pair<String,Map<String,String>>> = readableDatabase.run {
+  beginTransaction()
+  try {
+   val all=mutableListOf<Pair<String,Map<String,String>>>()
+   for(t in listOf("profiles","garments","outfits","wear_history","shopping")){
+    rows("SELECT * FROM $t").forEach{row ->
+     val safe=row.filterKeys{it!="photo"&&it!="hash"}
+     all.add(t+"_"+row.getValue("id") to safe+("kind" to t))
+    }
+   }
+   setTransactionSuccessful()
+   all
+  }finally{endTransaction()}
+ }
  private fun values(vararg pairs:Pair<String,Any?>)=ContentValues().apply{pairs.forEach{(k,v)->when(v){null->putNull(k);is Int->put(k,v);is Long->put(k,v);else->put(k,v.toString())}}}
 }
