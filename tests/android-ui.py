@@ -1,5 +1,7 @@
 """Smoke the actual installed preview; no login, cloud writes, or real shopping."""
-import re, subprocess, time, xml.etree.ElementTree as ET
+import re, subprocess, time, json, pathlib, xml.etree.ElementTree as ET
+meta=json.loads(pathlib.Path("preview/release.json").read_text())
+package=meta["packageName"]
 
 def adb(*args):
     return subprocess.check_output(["adb", *args], timeout=35)
@@ -29,7 +31,7 @@ def enter(label,value,scroll=False):
     adb("shell","input","keyevent","4")
 
 def launch():
-    adb("shell","am","start","-W","-n","com.wearwise.app/.MainActivity")
+    adb("shell","am","start","-W","-n",package+"/com.wearwise.app.MainActivity")
 
 adb("shell","wm","size","1080x2160")
 adb("shell","wm","density","400")
@@ -46,7 +48,7 @@ click("Save outfit",scroll=True)
 find("Sample Shirt outfit",scroll=True)
 click("Mark worn today",scroll=True)
 find("Worn 1 times",scroll=True)
-adb("shell","am","force-stop","com.wearwise.app")
+adb("shell","am","force-stop",package)
 launch()
 click("Outfits")
 find("Sample Shirt outfit",scroll=True)
@@ -60,7 +62,16 @@ click("Save item",scroll=True)
 find("Sample Shoes",scroll=True)
 click("Mark purchased",scroll=True)
 find("Marked purchased",scroll=True)
-adb("shell","am","force-stop","com.wearwise.app")
+adb("shell","am","force-stop",package)
 launch();click("Home");click("Saved shopping items",scroll=True)
 find("Sample Shoes",scroll=True);find("Marked purchased",scroll=True)
 print("PASS: wardrobe create, outfit matching and persistence, wishlist and purchase tracking")
+
+click("Profile")
+find("My account",scroll=True)
+find("Check for updates",scroll=True)
+if meta["channel"]=="preview":
+    click("Check for updates",scroll=True)
+    find("Preview update channel")
+    click("OK")
+print("PASS: account profile and update channel screen")

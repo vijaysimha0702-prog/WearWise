@@ -39,3 +39,6 @@ Preserves the previous SQLite schema through a non-destructive v1→v2 migration
 
 ## 0.4 milestone
 Adds sequential review of up to 50 selected clothing photos, a local saved-shopping wishlist with validated HTTPS retailer links, user-entered price snapshots, budget totals, and manual purchase tracking. SQLite v2→v3 migration adds wishlist without deleting existing rows. Wishlist records are included in opt-in Firestore metadata synchronization. This is not a live product feed, automatic checkout, or proof of purchase.
+
+## 0.5 milestone
+Profile includes an App version and Check for updates entry. The permanent channel uses a separate application ID so existing debug previews are not overwritten. The CI workflow verifies the APK, tests the exact artifact, and publishes stable GitHub releases and Firestore version records only when the required private release credentials are configured and all tests pass. See docs/updates.md. No signing credentials, live Firebase deployment, or stable release has been configured yet.

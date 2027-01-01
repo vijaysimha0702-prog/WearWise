@@ -4,6 +4,11 @@ service cloud.firestore {
   function owner(uid) {
    return request.auth != null && request.auth.uid == uid && request.auth.token.email_verified == true;
   }
+  // Only the trusted release publisher (server IAM) can write this public document.
+  match /releases/android {
+   allow get: if true;
+   allow list, create, update, delete: if false;
+  }
   match /users/{uid}/devices/{deviceId} {
    allow read: if owner(uid);
    allow create, update: if owner(uid)

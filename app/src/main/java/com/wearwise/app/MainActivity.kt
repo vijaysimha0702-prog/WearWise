@@ -15,6 +15,7 @@ import kotlin.math.*
 class MainActivity:Activity(){
  private lateinit var db:Db
  private lateinit var cloud:CloudSync
+ private lateinit var updater:Updater
  private lateinit var body:LinearLayout
  private val green=Color.rgb(23,85,67); private val ink=Color.rgb(26,45,39);private val bg=Color.rgb(245,244,238)
  private var profile=1L
@@ -26,7 +27,7 @@ class MainActivity:Activity(){
  private val seasons=listOf("All seasons","Summer","Monsoon","Winter")
  private val occasions=listOf("Any occasion","Casual","Office","Wedding","Party","Traditional","Sportswear")
  private val retailers=listOf("Amazon","Flipkart","Myntra")
- override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);db=Db(this);cloud=CloudSync(this,db);profile=getPreferences(0).getLong("profile",1);if(db.rows("SELECT id FROM profiles WHERE id=?",profile.toString()).isEmpty())profile=1;show("Home")}
+ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);db=Db(this);cloud=CloudSync(this,db);updater=Updater(this);profile=getPreferences(0).getLong("profile",1);if(db.rows("SELECT id FROM profiles WHERE id=?",profile.toString()).isEmpty())profile=1;show("Home")}
  private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
  private fun shape(color:Int,radius:Int=16)=GradientDrawable().apply{setColor(color);cornerRadius=dp(radius).toFloat()}
  private fun text(parent:LinearLayout,s:String,size:Int=16,bold:Boolean=false):TextView=TextView(this).apply{text=s;textSize=size.toFloat();setTextColor(ink);if(bold)setTypeface(null,Typeface.BOLD);setPadding(0,dp(4),0,dp(4));parent.addView(this)}
@@ -105,7 +106,7 @@ class MainActivity:Activity(){
  }
  @Deprecated("Legacy activity result")
  override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
-  super.onActivityResult(requestCode,resultCode,data);if(resultCode!=RESULT_OK)return
+  super.onActivityResult(requestCode,resultCode,data);if(requestCode==987){updater.onActivityResult(requestCode);return};if(resultCode!=RESULT_OK)return
   try{
    when(requestCode){
     101->{pendingPhotos.clear();photo=data?.data?.let{loadPhoto(it)}}
@@ -181,7 +182,7 @@ class MainActivity:Activity(){
  private fun money(paise:Long)=java.text.NumberFormat.getCurrencyInstance(java.util.Locale("en","IN")).format(java.math.BigDecimal.valueOf(paise,2))
  private fun outfits(){text(body,"Saved outfits",24,true);val rows=db.rows("SELECT * FROM outfits WHERE profile_id=? ORDER BY created DESC",profile.toString());if(rows.isEmpty())text(body,"Match clothing and save your first outfit.");rows.forEach{o->val p=panel();text(p,o["name"].orEmpty(),20,true);text(p,o["description"].orEmpty());val count=db.rows("SELECT COUNT(*) AS n FROM wear_history WHERE outfit_id=?",o["id"]!!).first()["n"];text(p,"Worn $count times",13);btn(p,"Mark worn today"){db.insert("wear_history","outfit_id" to o["id"]!!.toLong(),"worn_at" to System.currentTimeMillis());show("Outfits")};btn(p,"Delete saved outfit"){db.delete("outfits",o["id"]!!.toLong());show("Outfits")}}}
  private fun profiles(){
-  text(body,"Family profiles",24,true);val cloudPanel=panel();text(cloudPanel,"Cloud database",20,true);text(cloudPanel,cloud.status(),14);btn(cloudPanel,"Manage cloud sync"){cloud.open()};db.rows("SELECT * FROM profiles ORDER BY id").forEach{p->btn(body,p["name"]+" · "+p["audience"]){profile=p["id"]!!.toLong();getPreferences(0).edit().putLong("profile",profile).apply();show("Profile")}}
+  text(body,"My account",24,true);val release=panel();text(release,"App version",20,true);text(release,"WearWise "+updater.version()+" · "+updater.channel(),14);btn(release,"Check for updates"){updater.check()};text(body,"Family profiles",22,true);val cloudPanel=panel();text(cloudPanel,"Cloud database",20,true);text(cloudPanel,cloud.status(),14);btn(cloudPanel,"Manage cloud sync"){cloud.open()};db.rows("SELECT * FROM profiles ORDER BY id").forEach{p->btn(body,p["name"]+" · "+p["audience"]){profile=p["id"]!!.toLong();getPreferences(0).edit().putLong("profile",profile).apply();show("Profile")}}
   val p=panel();val f=currentProfile();text(p,"Edit selected profile",20,true);val name=field(p,"Name",f["name"].orEmpty());val audience=pick(p,listOf("Adult","Men","Women","Teenager","Child"),f["audience"].orEmpty());val size=field(p,"Clothing sizes",f["size"].orEmpty());val style=field(p,"Preferred style",f["style"].orEmpty());val budget=field(p,"Budget in rupees",f["budget"].orEmpty()).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER};val colors=field(p,"Favourite colours",f["colors"].orEmpty());val brands=field(p,"Favourite brands",f["brands"].orEmpty());val measurements=field(p,"Measurements (optional)",f["measurements"].orEmpty());val tone=field(p,"Skin tone (optional)",f["skin_tone"].orEmpty());val preferences=field(p,"Clothing preferences",f["preferences"].orEmpty());val climate=field(p,"Climate preferences",f["climate"].orEmpty());text(p,"Measurements, skin tone and climate are stored on this device only.",13);btn(p,"Save profile"){val amount=budget.text.toString().toIntOrNull();if(name.text.isBlank()||amount==null||amount<0){toast("Check name and budget");return@btn};db.update("profiles",profile,"name" to name.text.toString().trim(),"audience" to audience.selectedItem.toString(),"size" to size.text.toString(),"style" to style.text.toString(),"budget" to amount,"colors" to colors.text.toString(),"brands" to brands.text.toString(),"measurements" to measurements.text.toString(),"skin_tone" to tone.text.toString(),"preferences" to preferences.text.toString(),"climate" to climate.text.toString());show("Profile")}
   btn(body,"Add family profile"){val input=EditText(this).apply{hint="Profile name"};AlertDialog.Builder(this).setTitle("New local profile").setMessage("Manage children's profiles as a parent or guardian. Photos stay on the device. Cloud sync is optional and requires guardian consent.").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Create"){_,_->if(input.text.isNotBlank()){profile=db.insert("profiles","name" to input.text.toString().trim(),"audience" to "Adult");getPreferences(0).edit().putLong("profile",profile).apply();show("Profile")}}.show()}
   if(profile!=1L)btn(body,"Delete this family profile"){AlertDialog.Builder(this).setTitle("Delete this profile and its data?").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->val photos=items().mapNotNull{it["photo"]};db.delete("profiles",profile);photos.filter{it.isNotBlank()}.forEach{File(it).delete()};profile=1;getPreferences(0).edit().putLong("profile",1).apply();show("Profile")}.show()}

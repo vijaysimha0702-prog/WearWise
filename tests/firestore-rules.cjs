@@ -28,6 +28,11 @@ const {doc,setDoc,getDoc,deleteDoc,serverTimestamp,collection,getDocs,writeBatch
   await assertFails(getDoc(doc(bob,path+"/records/wishlist_1")));
   await assertFails(deleteDoc(doc(bob,record)));
   await assertSucceeds(deleteDoc(doc(alice,record)));
+  await env.withSecurityRulesDisabled(async ctx=>{await setDoc(doc(ctx.firestore(),"releases/android"),{channel:"stable",versionCode:501});});
+  await assertSucceeds(getDoc(doc(guest,"releases/android")));
+  await assertFails(getDocs(collection(guest,"releases")));
+  await assertFails(setDoc(doc(alice,"releases/android"),{versionCode:999}));
+  await assertFails(deleteDoc(doc(alice,"releases/android")));
   console.log("PASS: verified owner-only sync, cross-account denial, photo path rejection, invalid record rejection, owner deletion");
  } finally {await env.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
