@@ -21,6 +21,7 @@ class MainActivity:Activity(){
  private var screen="Home"
  private var photo:Bitmap?=null
  private var editing:Map<String,String>?=null
+ private val pendingPhotos=java.util.ArrayDeque<Uri>()
  private val categories=listOf("Top","Bottom","Dress","Ethnic wear","Outerwear","Footwear","Accessories")
  private val seasons=listOf("All seasons","Summer","Monsoon","Winter")
  private val occasions=listOf("Any occasion","Casual","Office","Wedding","Party","Traditional","Sportswear")
@@ -42,13 +43,13 @@ class MainActivity:Activity(){
   if(android.os.Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener{v,w->val b=w.getInsets(android.view.WindowInsets.Type.systemBars());v.setPadding(dp(18)+b.left,dp(12)+b.top,dp(18)+b.right,dp(10)+b.bottom);w}
   val header=LinearLayout(this).apply{orientation=1};root.addView(header);text(header,"WearWise",30,true);text(header,currentProfile()["name"].orEmpty()+" · Private wardrobe",14)
   val scroll=ScrollView(this);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));body=LinearLayout(this).apply{orientation=1;setPadding(0,dp(8),0,dp(8))};scroll.addView(body)
-  when(name){"Home"->home();"Wardrobe"->wardrobe();"Add"->add();"Outfits"->outfits();"Profile"->profiles();"Shopping"->shopping()}
-  val nav=LinearLayout(this).apply{orientation=0};root.addView(nav);for(n in listOf("Home","Wardrobe","Outfits","Profile"))nav.addView(TextView(this).apply{text=n;gravity=17;textSize=13f;setTextColor(if(n==name)green else ink);setTypeface(null,if(n==name)Typeface.BOLD else Typeface.NORMAL);setOnClickListener{show(n)}},LinearLayout.LayoutParams(0,dp(52),1f))
+  when(name){"Home"->home();"Wardrobe"->wardrobe();"Add"->add();"Outfits"->outfits();"Profile"->profiles();"Shopping"->shopping();"Wishlist"->wishlist()}
+  val nav=LinearLayout(this).apply{orientation=0};root.addView(nav);for(n in listOf("Home","Wardrobe","Outfits","Profile"))nav.addView(TextView(this).apply{text=n;gravity=17;textSize=13f;setTextColor(if(n==name)green else ink);setTypeface(null,if(n==name)Typeface.BOLD else Typeface.NORMAL);setOnClickListener{pendingPhotos.clear();photo=null;editing=null;show(n)}},LinearLayout.LayoutParams(0,dp(52),1f))
   setContentView(root)
  }
- private fun home(){text(body,"Dress smart. Shop smarter.",26,true);text(body,"Match your own clothes before buying something new.",16);val p=panel();text(p,"Your wardrobe",20,true);text(p,items().size.toString()+" clothing items");btn(p,"Add a clothing photo"){editing=null;photo=null;show("Add")};btn(p,"Find matching outfits"){show("Wardrobe")};val q=panel();text(q,"Shop the look",20,true);text(q,"Find matching shades from Amazon, Flipkart and Myntra.");btn(q,"Shopping searches"){show("Shopping")};text(body,"Offline-first • Photos stay on this device. Cloud records sync only when approved.",13)}
+ private fun home(){text(body,"Dress smart. Shop smarter.",26,true);text(body,"Match your own clothes before buying something new.",16);val p=panel();text(p,"Your wardrobe",20,true);text(p,items().size.toString()+" clothing items");btn(p,"Add a clothing photo"){editing=null;photo=null;pendingPhotos.clear();show("Add")};btn(p,"Find matching outfits"){show("Wardrobe")};val q=panel();text(q,"Shop the look",20,true);text(q,"Find matching shades from Amazon, Flipkart and Myntra.");btn(q,"Shopping searches"){show("Shopping")};btn(q,"Saved shopping items"){show("Wishlist")};text(body,"Offline-first • Photos stay on this device. Cloud records sync only when approved.",13)}
  private fun wardrobe(){
-  text(body,"My wardrobe",24,true);btn(body,"Add clothing"){editing=null;photo=null;show("Add")}
+  text(body,"My wardrobe",24,true);btn(body,"Add clothing"){editing=null;photo=null;pendingPhotos.clear();show("Add")}
   val list=items();if(list.isEmpty())text(body,"Add a garment to get your first matching recommendation.")
   val search=field(body,"Search name, colour or category")
   val category=pick(body,listOf("All")+categories)
@@ -68,10 +69,13 @@ class MainActivity:Activity(){
   val g=editing; val p=panel();text(p,if(g==null)"Add clothing" else "Edit clothing",24,true)
   photo?.let{p.addView(ImageView(this).apply{setImageBitmap(it);scaleType=ImageView.ScaleType.FIT_CENTER},LinearLayout.LayoutParams(-1,dp(180)))}?:image(p,g?.get("photo"))
   btn(p,"Choose photo from gallery"){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},101)}
+  if(g==null)btn(p,"Choose multiple photos"){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE);putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)},103)}
+  if(pendingPhotos.isNotEmpty())text(p,"Review each photo before saving · ${pendingPhotos.size} remaining",13)
   btn(p,"Take clothing photo"){try{startActivityForResult(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE),102)}catch(e:Exception){toast("Camera unavailable")}}
   val label=field(p,"Clothing name",g?.get("name").orEmpty());text(p,"Category");val cat=pick(p,categories,g?.get("category").orEmpty());text(p,"Colour");val color=pick(p,MatchEngine.COLORS,photo?.let{detectColor(it)}?:g?.get("color").orEmpty());text(p,"Pattern");val pattern=pick(p,listOf("Solid","Striped","Checked","Floral","Printed","Other","Unknown"),g?.get("pattern")?:"Unknown")
   text(p,"Season");val season=pick(p,seasons,g?.get("season")?:"All seasons");text(p,"Occasion");val occasion=pick(p,occasions,g?.get("occasion")?:"Any occasion");val brand=field(p,"Brand (optional)",g?.get("brand").orEmpty());val garmentSize=field(p,"Size (optional)",g?.get("garment_size").orEmpty());val fabric=field(p,"Fabric (optional)",g?.get("fabric").orEmpty())
   text(p,"Photo colour is estimated; verify the result. Category and pattern are entered manually.",13)
+  if(pendingPhotos.isNotEmpty())btn(p,"Skip this photo"){photo=null;nextPhoto()}
   btn(p,"Save to wardrobe"){
    if(label.text.toString().isBlank()){toast("Enter a clothing name");return@btn}
    var path=g?.get("photo").orEmpty();var hash=g?.get("hash").orEmpty();var newFile:File?=null
@@ -79,12 +83,39 @@ class MainActivity:Activity(){
     photo?.let{bmp-> val out=java.io.ByteArrayOutputStream();bmp.compress(Bitmap.CompressFormat.JPEG,90,out);val bytes=out.toByteArray();hash=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it)};val duplicate=db.rows("SELECT id FROM garments WHERE profile_id=? AND hash=?",profile.toString(),hash).any{it["id"]!=g?.get("id")};if(duplicate){toast("This photo is already in your wardrobe");return@btn};newFile=File.createTempFile("garment-",".jpg",filesDir);newFile!!.writeBytes(bytes);path=newFile!!.absolutePath}
     val values=arrayOf("name" to label.text.toString().trim(),"category" to cat.selectedItem.toString(),"color" to color.selectedItem.toString(),"pattern" to pattern.selectedItem.toString(),"photo" to path,"hash" to hash,"season" to season.selectedItem.toString(),"occasion" to occasion.selectedItem.toString(),"brand" to brand.text.toString().trim(),"garment_size" to garmentSize.text.toString().trim(),"fabric" to fabric.text.toString().trim())
     if(g==null)db.insert("garments",*values,"profile_id" to profile,"created" to System.currentTimeMillis()) else db.update("garments",g["id"]!!.toLong(),*values)
-    if(newFile!=null)g?.get("photo")?.takeIf{it.isNotBlank()}?.let{File(it).delete()};editing=null;photo=null;show("Wardrobe")
+    if(newFile!=null)g?.get("photo")?.takeIf{it.isNotBlank()}?.let{File(it).delete()};editing=null;photo=null;if(pendingPhotos.isNotEmpty())nextPhoto() else show("Wardrobe")
    }catch(e:Exception){newFile?.delete();toast("Unable to save clothing")}
   }
  }
+ private fun loadPhoto(uri:Uri):Bitmap?{
+  val opts=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+  contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it,null,opts)}
+  if(opts.outWidth<=0||opts.outHeight<=0)return null
+  var sample=1;while(max(opts.outWidth,opts.outHeight)/sample>1200)sample*=2
+  opts.inJustDecodeBounds=false;opts.inSampleSize=sample
+  return contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it,null,opts)}
+ }
+ private fun nextPhoto(){
+  while(pendingPhotos.isNotEmpty()){
+   photo=runCatching{loadPhoto(pendingPhotos.removeFirst())}.getOrNull()
+   if(photo!=null){show("Add");return}
+   toast("Skipped an unreadable image")
+  }
+  show("Wardrobe")
+ }
  @Deprecated("Legacy activity result")
- override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(resultCode!=RESULT_OK)return;try{if(requestCode==101){val uri=data?.data?:return;val opts=BitmapFactory.Options().apply{inJustDecodeBounds=true};contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it,null,opts)};var sample=1;while(max(opts.outWidth,opts.outHeight)/sample>1200)sample*=2;opts.inJustDecodeBounds=false;opts.inSampleSize=sample;photo=contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it,null,opts)}}else if(requestCode==102){@Suppress("DEPRECATION") val bmp=data?.extras?.get("data") as? Bitmap;photo=bmp};if(photo==null)toast("Could not read photo") else show("Add")}catch(e:Exception){toast("Unable to load photo")}}
+ override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+  super.onActivityResult(requestCode,resultCode,data);if(resultCode!=RESULT_OK)return
+  try{
+   when(requestCode){
+    101->{pendingPhotos.clear();photo=data?.data?.let{loadPhoto(it)}}
+    102->{pendingPhotos.clear();@Suppress("DEPRECATION") val bmp=data?.extras?.get("data") as? Bitmap;photo=bmp}
+    103->{pendingPhotos.clear();data?.clipData?.let{c->for(i in 0 until minOf(c.itemCount,50))pendingPhotos.add(c.getItemAt(i).uri)}?:data?.data?.let{pendingPhotos.add(it)};editing=null;nextPhoto();return}
+    else->return
+   }
+   if(photo==null)toast("Could not read photo") else show("Add")
+  }catch(e:Exception){toast("Unable to load photo")}
+ }
  private fun detectColor(b:Bitmap):String{
   val sample=Bitmap.createScaledBitmap(b,48,48,true);val palette=mapOf("Black" to 0x191919,"White" to 0xf6f6f6,"Grey" to 0x808080,"Beige" to 0xcbb99a,"Brown" to 0x77482b,"Blue" to 0x2c68bd,"Navy" to 0x243653,"Green" to 0x30965b,"Olive" to 0x77783e,"Red" to 0xbb3036,"Pink" to 0xe895b1,"Purple" to 0x8151a1,"Yellow" to 0xe8ce39,"Orange" to 0xe58331,"Cream" to 0xf3e5c5);val counts=mutableMapOf<String,Int>()
   for(y in 10..37)for(x in 10..37){val c=sample.getPixel(x,y);val match=palette.minByOrNull{(_,p)->(Color.red(c)-((p shr 16) and 255)).toDouble().pow(2)+(Color.green(c)-((p shr 8) and 255)).toDouble().pow(2)+(Color.blue(c)-(p and 255)).toDouble().pow(2)}!!.key;counts[match]=(counts[match]?:0)+1}
@@ -125,7 +156,29 @@ class MainActivity:Activity(){
   btn(body,"Back to wardrobe"){show("Wardrobe")}
  }
  private fun openShop(retailer:String,query:String){val url=MatchEngine.searchUrl(retailer,query);try{db.insert("shopping","profile_id" to profile,"retailer" to retailer,"query" to query,"url" to url,"created" to System.currentTimeMillis());startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}catch(e:Exception){toast("Shopping app or browser unavailable")}}
- private fun shopping(){text(body,"Shopping searches",24,true);val p=panel();val q=field(p,"Search matching clothes");text(p,"Budget preference: ₹"+currentProfile()["budget"]+". Verify prices, sizes and availability on the retailer.",14);retailers.forEach{r->btn(p,"Search $r"){if(q.text.isNotBlank())openShop(r,q.text.toString()) else toast("Enter clothing search")}};text(body,"Recent searches",18,true);db.rows("SELECT * FROM shopping WHERE profile_id=? ORDER BY created DESC LIMIT 20",profile.toString()).forEach{val row=panel();text(row,it["retailer"]+" · "+it["query"]);btn(row,"Search again"){openShop(it["retailer"]!!,it["query"]!!)}}}
+ private fun shopping(){text(body,"Shopping searches",24,true);btn(body,"Open saved shopping items"){show("Wishlist")};val p=panel();val q=field(p,"Search matching clothes");text(p,"Budget preference: ₹"+currentProfile()["budget"]+". Verify prices, sizes and availability on the retailer.",14);retailers.forEach{r->btn(p,"Search $r"){if(q.text.isNotBlank())openShop(r,q.text.toString()) else toast("Enter clothing search")}};text(body,"Recent searches",18,true);db.rows("SELECT * FROM shopping WHERE profile_id=? ORDER BY created DESC LIMIT 20",profile.toString()).forEach{val row=panel();text(row,it["retailer"]+" · "+it["query"]);btn(row,"Search again"){openShop(it["retailer"]!!,it["query"]!!)}}}
+ private fun wishlist(){
+  text(body,"Saved shopping items",24,true);val p=panel();text(p,"Save a retailer product link",19,true)
+  val title=field(p,"Item description");val link=field(p,"HTTPS product link from retailer");val price=field(p,"Price in rupees (optional)").apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL}
+  text(p,"Enter a price seen on the retailer. It is not automatically updated.",13)
+  btn(p,"Save item"){
+   val url=link.text.toString().trim();val retailer=MatchEngine.retailerForUrl(url)
+   if(retailer.isBlank()||title.text.isBlank()){toast("Enter a name and full Amazon, Flipkart or Myntra HTTPS link");return@btn}
+   val paise=try{MatchEngine.parsePricePaise(price.text.toString())}catch(e:Exception){toast("Enter a valid price");return@btn}
+   try{db.insert("wishlist","profile_id" to profile,"title" to title.text.toString().trim(),"retailer" to retailer,"url" to url,"price_paise" to paise,"created" to System.currentTimeMillis());show("Wishlist")}catch(e:Exception){toast("Item may already be saved")}
+  }
+  val rows=db.rows("SELECT * FROM wishlist WHERE profile_id=? ORDER BY created DESC",profile.toString())
+  val unbought=rows.filter{it["purchased"]=="0"}
+  val total=unbought.sumOf{it["price_paise"]!!.toLong().coerceAtLeast(0)}
+  val budget=currentProfile()["budget"]!!.toLong()*100
+  val stat=panel();text(stat,"Shopping budget",20,true);text(stat,"Known saved prices: "+money(total)+" · Budget: "+money(budget));text(stat,if(total>budget)"Above your budget" else "Remaining based on known prices: "+money(budget-total),14);if(unbought.any{it["price_paise"]=="-1"})text(stat,"Some items have no entered price.",13)
+  for(row in rows){val card=panel();text(card,row["title"].orEmpty(),19,true);text(card,row["retailer"].orEmpty()+" · "+(if(row["price_paise"]=="-1")"Price not entered" else money(row["price_paise"]!!.toLong())+" (saved price)"),14);text(card,if(row["purchased"]=="1")"Marked purchased" else "Not marked purchased",13)
+   btn(card,"Open retailer"){val url=row["url"].orEmpty();if(MatchEngine.retailerForUrl(url).isNotBlank())try{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}catch(e:Exception){toast("Browser unavailable")}}
+   btn(card,if(row["purchased"]=="1")"Mark not purchased" else "Mark purchased"){db.update("wishlist",row["id"]!!.toLong(),"purchased" to if(row["purchased"]=="1")0 else 1);show("Wishlist")}
+   btn(card,"Remove saved item"){db.delete("wishlist",row["id"]!!.toLong());show("Wishlist")}
+  }
+ }
+ private fun money(paise:Long)=java.text.NumberFormat.getCurrencyInstance(java.util.Locale("en","IN")).format(java.math.BigDecimal.valueOf(paise,2))
  private fun outfits(){text(body,"Saved outfits",24,true);val rows=db.rows("SELECT * FROM outfits WHERE profile_id=? ORDER BY created DESC",profile.toString());if(rows.isEmpty())text(body,"Match clothing and save your first outfit.");rows.forEach{o->val p=panel();text(p,o["name"].orEmpty(),20,true);text(p,o["description"].orEmpty());val count=db.rows("SELECT COUNT(*) AS n FROM wear_history WHERE outfit_id=?",o["id"]!!).first()["n"];text(p,"Worn $count times",13);btn(p,"Mark worn today"){db.insert("wear_history","outfit_id" to o["id"]!!.toLong(),"worn_at" to System.currentTimeMillis());show("Outfits")};btn(p,"Delete saved outfit"){db.delete("outfits",o["id"]!!.toLong());show("Outfits")}}}
  private fun profiles(){
   text(body,"Family profiles",24,true);val cloudPanel=panel();text(cloudPanel,"Cloud database",20,true);text(cloudPanel,cloud.status(),14);btn(cloudPanel,"Manage cloud sync"){cloud.open()};db.rows("SELECT * FROM profiles ORDER BY id").forEach{p->btn(body,p["name"]+" · "+p["audience"]){profile=p["id"]!!.toLong();getPreferences(0).edit().putLong("profile",profile).apply();show("Profile")}}

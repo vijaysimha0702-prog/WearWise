@@ -4,7 +4,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.content.ContentValues
 
-class Db(context:Context):SQLiteOpenHelper(context,"wearwise.db",null,2){
+class Db(context:Context):SQLiteOpenHelper(context,"wearwise.db",null,3){
  override fun onConfigure(db:SQLiteDatabase){db.setForeignKeyConstraintsEnabled(true)}
  override fun onCreate(db:SQLiteDatabase){
   db.execSQL("CREATE TABLE profiles(id INTEGER PRIMARY KEY, name TEXT NOT NULL, audience TEXT NOT NULL, size TEXT NOT NULL DEFAULT '', style TEXT NOT NULL DEFAULT '', budget INTEGER NOT NULL DEFAULT 2000, colors TEXT NOT NULL DEFAULT '', brands TEXT NOT NULL DEFAULT '')")
@@ -15,10 +15,12 @@ class Db(context:Context):SQLiteOpenHelper(context,"wearwise.db",null,2){
   db.execSQL("CREATE TABLE shopping(id INTEGER PRIMARY KEY, profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, retailer TEXT NOT NULL, query TEXT NOT NULL, url TEXT NOT NULL, created INTEGER NOT NULL)")
   db.execSQL("INSERT INTO profiles(id,name,audience) VALUES(1,'My wardrobe','Adult')")
   migrateV2(db)
+  migrateV3(db)
  }
  override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int){
-  require(oldVersion==1&&newVersion==2){"Unsupported database migration"}
-  migrateV2(db)
+  require(oldVersion in 1..2&&newVersion==3){"Unsupported database migration"}
+  if(oldVersion<2)migrateV2(db)
+  migrateV3(db)
  }
  private fun migrateV2(db:SQLiteDatabase){
   db.execSQL("ALTER TABLE profiles ADD COLUMN measurements TEXT NOT NULL DEFAULT ''")
@@ -32,6 +34,9 @@ class Db(context:Context):SQLiteOpenHelper(context,"wearwise.db",null,2){
   db.execSQL("ALTER TABLE garments ADD COLUMN fabric TEXT NOT NULL DEFAULT ''")
   db.execSQL("ALTER TABLE outfits ADD COLUMN occasion TEXT NOT NULL DEFAULT 'Any occasion'")
  }
+ private fun migrateV3(db:SQLiteDatabase){
+  db.execSQL("CREATE TABLE wishlist(id INTEGER PRIMARY KEY, profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, title TEXT NOT NULL, retailer TEXT NOT NULL, url TEXT NOT NULL, price_paise INTEGER NOT NULL DEFAULT -1, purchased INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, UNIQUE(profile_id,url))")
+ }
  fun insert(table:String,vararg fields:Pair<String,Any?>):Long= writableDatabase.insertOrThrow(table,null,values(*fields))
  fun update(table:String,id:Long,vararg fields:Pair<String,Any?>){writableDatabase.update(table,values(*fields),"id=?",arrayOf(id.toString()))}
  fun delete(table:String,id:Long){writableDatabase.delete(table,"id=?",arrayOf(id.toString()))}
@@ -41,7 +46,7 @@ class Db(context:Context):SQLiteOpenHelper(context,"wearwise.db",null,2){
   beginTransaction()
   try {
    val all=mutableListOf<Pair<String,Map<String,String>>>()
-   for(t in listOf("profiles","garments","outfits","wear_history","shopping")){
+   for(t in listOf("profiles","garments","outfits","wear_history","shopping","wishlist")){
     rows("SELECT * FROM $t").forEach{row ->
      val safe=row.filterKeys{it !in setOf("photo","hash","measurements","skin_tone","climate")}
      all.add(t+"_"+row.getValue("id") to safe+("kind" to t))

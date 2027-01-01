@@ -24,6 +24,8 @@ const {doc,setDoc,getDoc,deleteDoc,serverTimestamp,collection,getDocs,writeBatch
   await assertFails(setDoc(doc(alice,record),{...data,values:{...data.values,photo:"private/local/path"}}));
   await assertFails(setDoc(doc(alice,record),{...data,kind:"invalid"}));
   await assertFails(setDoc(doc(alice,path),{schema:1,recordCount:401,syncedAt:serverTimestamp()}));
+  await assertSucceeds(setDoc(doc(alice,path+"/records/wishlist_1"),{kind:"wishlist",values:{id:"1",profile_id:"1",title:"Shoes",retailer:"Amazon",url:"https://www.amazon.in/dp/example",price_paise:"19999",purchased:"0",created:"1"},updatedAt:serverTimestamp()}));
+  await assertFails(getDoc(doc(bob,path+"/records/wishlist_1")));
   await assertFails(deleteDoc(doc(bob,record)));
   await assertSucceeds(deleteDoc(doc(alice,record)));
   console.log("PASS: verified owner-only sync, cross-account denial, photo path rejection, invalid record rejection, owner deletion");

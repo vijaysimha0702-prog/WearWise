@@ -1,7 +1,7 @@
 import sqlite3, pathlib, re, tempfile
 source=(pathlib.Path(__file__).parents[1]/'app/src/main/java/com/wearwise/app/Db.kt').read_text()
 statements=re.findall(r'db\.execSQL\("([^"]+)"\)',source)
-assert len(statements)==17, statements
+assert len(statements)==18, statements
 with tempfile.TemporaryDirectory() as directory:
  path=pathlib.Path(directory)/'test.db'
  db=sqlite3.connect(path);db.execute('PRAGMA foreign_keys=ON')
@@ -21,6 +21,7 @@ with tempfile.TemporaryDirectory() as directory:
  except sqlite3.IntegrityError:pass
  db.execute("INSERT INTO outfits(id,profile_id,name,anchor_id,description,created) VALUES(1,1,'Look',1,'Beige trousers',1)")
  db.execute("INSERT INTO wear_history(outfit_id,worn_at) VALUES(1,1)")
+ db.execute("INSERT INTO wishlist(profile_id,title,retailer,url,price_paise,created) VALUES(1,'Shoes','Amazon','https://www.amazon.in/dp/example',12345,1)")
  db.execute("INSERT INTO shopping(profile_id,retailer,query,url,created) VALUES(1,'Amazon','beige trousers','https://www.amazon.in/s?k=beige+trousers',1)")
  db.commit();db.close()
  db=sqlite3.connect(path);db.execute('PRAGMA foreign_keys=ON')
@@ -28,12 +29,13 @@ with tempfile.TemporaryDirectory() as directory:
  assert db.execute("SELECT COUNT(*) FROM garments WHERE profile_id=2").fetchone()[0]==1
  assert db.execute("SELECT COUNT(*) FROM wear_history").fetchone()[0]==1
  assert db.execute("SELECT COUNT(*) FROM shopping").fetchone()[0]==1
+ assert db.execute("SELECT price_paise FROM wishlist").fetchone()[0]==12345
  db.execute("UPDATE garments SET color='Green' WHERE id=1")
  assert db.execute("SELECT color FROM garments WHERE id=1").fetchone()[0]=='Green'
  db.execute("DELETE FROM garments WHERE id=1")
  assert db.execute("SELECT anchor_id FROM outfits WHERE id=1").fetchone()[0] is None
  db.execute("DELETE FROM profiles WHERE id=1")
- for table in ['outfits','wear_history','shopping']:
+ for table in ['outfits','wear_history','shopping','wishlist']:
   assert db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]==0
  assert db.execute("SELECT COUNT(*) FROM garments").fetchone()[0]==1
  db.close()

@@ -36,3 +36,6 @@ Create separate private WearWise GitHub repository and Firebase project; configu
 
 ## 0.3 milestone
 Preserves the previous SQLite schema through a non-destructive v1→v2 migration. Adds garment brand, size, season, occasion and manually entered fabric, extended optional profile preferences, season filters, outfit selection from owned items or shopping suggestions, and contextual ranking for season/occasion. Measurements, skin tone and climate preferences stay local. Retailer results remain search links, not live inventory or verified prices. AndroidX is enabled for Firebase dependencies.
+
+## 0.4 milestone
+Adds sequential review of up to 50 selected clothing photos, a local saved-shopping wishlist with validated HTTPS retailer links, user-entered price snapshots, budget totals, and manual purchase tracking. SQLite v2→v3 migration adds wishlist without deleting existing rows. Wishlist records are included in opt-in Firestore metadata synchronization. This is not a live product feed, automatic checkout, or proof of purchase.

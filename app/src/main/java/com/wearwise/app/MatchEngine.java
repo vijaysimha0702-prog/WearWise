@@ -23,5 +23,21 @@ public final class MatchEngine {
   String event=occasion.equals("Any occasion")?"":occasion.toLowerCase(Locale.ROOT);
   return java.util.stream.Stream.of(group,color.toLowerCase(Locale.ROOT),event,garment).filter(v->!v.isEmpty()).collect(java.util.stream.Collectors.joining(" "));
  }
+ public static String retailerForUrl(String raw){
+  try{
+   java.net.URI u=new java.net.URI(raw.trim());if(!"https".equalsIgnoreCase(u.getScheme())||u.getUserInfo()!=null||u.getHost()==null||(u.getPort()!=-1&&u.getPort()!=443))return "";
+   String h=u.getHost().toLowerCase(Locale.ROOT);
+   if(h.equals("amazon.in")||h.equals("www.amazon.in"))return "Amazon";
+   if(h.equals("flipkart.com")||h.equals("www.flipkart.com"))return "Flipkart";
+   if(h.equals("myntra.com")||h.equals("www.myntra.com"))return "Myntra";
+   return "";
+  }catch(Exception e){return "";}
+ }
+ public static long parsePricePaise(String text){
+  if(text.trim().isEmpty())return -1;
+  try{if(!text.trim().matches("[0-9]{1,7}(\\.[0-9]{1,2})?"))throw new IllegalArgumentException("Enter a valid price");
+   return new java.math.BigDecimal(text.trim()).movePointRight(2).longValueExact();
+  }catch(ArithmeticException e){throw new IllegalArgumentException("Enter a valid price");}
+ }
  private MatchEngine(){}
 }

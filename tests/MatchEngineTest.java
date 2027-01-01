@@ -6,6 +6,12 @@ public class MatchEngineTest {
   assert MatchEngine.score("Red","Red")==72;
   assert MatchEngine.contextScore("Olive","Beige","Office","Office","Winter","Winter")>MatchEngine.contextScore("Olive","Beige","Office","Party","Winter","Summer");
   assert MatchEngine.shoppingQuery("Women","Beige","Bottom","Office").equals("women beige office trousers");
+  assert MatchEngine.retailerForUrl("https://www.amazon.in/dp/example").equals("Amazon");
+  assert MatchEngine.retailerForUrl("https://amazon.in.evil.test/dp/example").isEmpty();
+  assert MatchEngine.retailerForUrl("https://www.amazon.in@evil.test/dp/example").isEmpty();
+  assert MatchEngine.parsePricePaise("199.50")==19950;
+  assert MatchEngine.parsePricePaise("")==-1;
+  try{MatchEngine.parsePricePaise("-10");throw new AssertionError();}catch(IllegalArgumentException expected){}
   assert MatchEngine.categories("Top").contains("Bottom");
   assert MatchEngine.suggestedColors("Black").size()>0;
   assert MatchEngine.searchUrl("Amazon","beige trousers").equals("https://www.amazon.in/s?k=beige+trousers");
