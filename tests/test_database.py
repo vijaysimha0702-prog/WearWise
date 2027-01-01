@@ -1,11 +1,15 @@
 import sqlite3, pathlib, re, tempfile
 source=(pathlib.Path(__file__).parents[1]/'app/src/main/java/com/wearwise/app/Db.kt').read_text()
 statements=re.findall(r'db\.execSQL\("([^"]+)"\)',source)
-assert len(statements)==7, statements
+assert len(statements)==17, statements
 with tempfile.TemporaryDirectory() as directory:
  path=pathlib.Path(directory)/'test.db'
  db=sqlite3.connect(path);db.execute('PRAGMA foreign_keys=ON')
- for statement in statements:db.execute(statement)
+ for statement in statements[:7]:db.execute(statement)
+ db.execute("INSERT INTO garments(id,profile_id,name,category,color,pattern,created) VALUES(99,1,'Legacy item','Top','Green','Solid',1)")
+ for statement in statements[7:]:db.execute(statement)
+ assert db.execute("SELECT name,season,occasion FROM garments WHERE id=99").fetchone()==("Legacy item","All seasons","Any occasion")
+ db.execute("DELETE FROM garments WHERE id=99")
  db.execute("INSERT INTO profiles(id,name,audience) VALUES(2,'Family','Child')")
  db.execute("INSERT INTO garments(id,profile_id,name,category,color,pattern,hash,created) VALUES(1,1,'Shirt','Top','Olive','Solid','photo1',1)")
  db.execute("INSERT INTO garments(id,profile_id,name,category,color,pattern,hash,created) VALUES(2,2,'Shirt','Top','Blue','Solid','photo1',1)")

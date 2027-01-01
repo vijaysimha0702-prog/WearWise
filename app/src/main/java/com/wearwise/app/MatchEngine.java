@@ -11,5 +11,17 @@ public final class MatchEngine {
  public static String explanation(String a,String b){if(a.equals(b))return "Monochromatic pairing; vary textures for contrast.";if(score(a,b)>=90)return "A suggested coordinated colour pairing.";if(score(a,b)>=80)return "A neutral shade balances the outfit.";return "A bold colour combination; choose based on your taste.";}
  public static List<String> categories(String source){return switch(source){case "Top"->List.of("Bottom","Footwear","Accessories");case "Bottom"->List.of("Top","Footwear","Accessories");case "Dress","Ethnic wear"->List.of("Footwear","Accessories","Outerwear");case "Footwear"->List.of("Top","Bottom","Accessories");default->List.of("Top","Bottom","Footwear");};}
  public static String searchUrl(String retailer,String query){String q;try{q=URLEncoder.encode(query,"UTF-8");}catch(java.io.UnsupportedEncodingException e){throw new AssertionError(e);}return switch(retailer){case "Amazon"->"https://www.amazon.in/s?k="+q;case "Flipkart"->"https://www.flipkart.com/search?q="+q;case "Myntra"->"https://www.myntra.com/"+q.replace("+","-");default->throw new IllegalArgumentException("Unknown retailer");};}
+ public static int contextScore(String base,String color,String occasion,String itemOccasion,String season,String itemSeason){
+  int score=score(base,color);
+  if(!occasion.equals("Any occasion")&&!itemOccasion.equals("Any occasion"))score+=occasion.equals(itemOccasion)?15:-18;
+  if(!season.equals("All seasons")&&!itemSeason.equals("All seasons"))score+=season.equals(itemSeason)?10:-12;
+  return score;
+ }
+ public static String shoppingQuery(String audience,String color,String category,String occasion){
+  String group=switch(audience){case "Men"->"men";case "Women"->"women";case "Child"->"kids";case "Teenager"->"teen";default->"";};
+  String garment=switch(category){case "Top"->"top";case "Bottom"->"trousers";case "Footwear"->"shoes";case "Accessories"->"accessories";default->category.toLowerCase(Locale.ROOT);};
+  String event=occasion.equals("Any occasion")?"":occasion.toLowerCase(Locale.ROOT);
+  return java.util.stream.Stream.of(group,color.toLowerCase(Locale.ROOT),event,garment).filter(v->!v.isEmpty()).collect(java.util.stream.Collectors.joining(" "));
+ }
  private MatchEngine(){}
 }

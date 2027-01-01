@@ -33,3 +33,6 @@ These cover the real schema and pure match logic, not Android UI or APK compilat
 
 ## Production path
 Create separate private WearWise GitHub repository and Firebase project; configure auth and restricted per-user profile access; handle consent and deletion; use local SQLite as offline cache with explicit cloud sync. Use authorized affiliate/product feeds, retain retailer redirects, and verify terms for product images and prices. Add opt-in virtual try-on only after model license, compute and privacy assessment.
+
+## 0.3 milestone
+Preserves the previous SQLite schema through a non-destructive v1→v2 migration. Adds garment brand, size, season, occasion and manually entered fabric, extended optional profile preferences, season filters, outfit selection from owned items or shopping suggestions, and contextual ranking for season/occasion. Measurements, skin tone and climate preferences stay local. Retailer results remain search links, not live inventory or verified prices. AndroidX is enabled for Firebase dependencies.

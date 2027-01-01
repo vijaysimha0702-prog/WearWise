@@ -18,7 +18,7 @@ service cloud.firestore {
      && request.resource.data.keys().hasOnly(['kind','values','updatedAt'])
      && request.resource.data.kind in ['profiles','garments','outfits','wear_history','shopping']
      && request.resource.data.values is map
-     && request.resource.data.values.keys().hasOnly(['id','name','audience','size','style','budget','colors','brands','profile_id','category','color','pattern','created','anchor_id','description','outfit_id','worn_at','retailer','query','url'])
+     && request.resource.data.values.keys().hasOnly(['id','name','audience','size','style','budget','colors','brands','profile_id','category','color','pattern','created','anchor_id','description','outfit_id','worn_at','retailer','query','url','preferences','season','occasion','brand','garment_size','fabric'])
      && request.resource.data.updatedAt == request.time;
    }
   }
