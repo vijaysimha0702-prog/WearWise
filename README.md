@@ -1,0 +1,32 @@
+# WearWise · 0.1.0 development milestone
+
+Native Kotlin Android source. A standalone package; does not alter Rural Company or Wedding Gallery AI.
+
+## What this milestone implements
+- Private SQLite persistence for local profiles, garments, saved outfits, wear history and shopping searches.
+- Separate local family wardrobes, editable profile/name/size/style/budget/colour/brand preferences.
+- Gallery image selection or camera thumbnail capture; private JPEG copies; approximate colour estimation from central pixels; manual garment category/pattern and correction.
+- Search/filter/edit/delete clothing; same-photo duplicate detection within each profile using the stored re-encoded image hash.
+- Rule-based colour pairing and wardrobe-first matching; shopping links to retailer search results on Amazon India, Flipkart and Myntra; no fabricated prices, inventory, exact product links or affiliate tracking.
+- Saved outfit descriptions and usage history; offline wardrobe access.
+
+## Not yet implemented
+Real Firebase cloud/database sync or backup, Google/email/mobile OTP authentication, secure parent-managed online accounts, deep product catalog APIs and live pricing/rating/size inventory, automated full clothing detection, multiple-garment detection, background removal, fabric AI or virtual try-on. These must not be advertised as working. The current matching logic is deterministic, not a trained AI model; visual colour detection may be wrong. The camera integration obtains a thumbnail, not full-resolution capture. Retailer search links open apps or browsers if compatible; Myntra slug resolution must be verified on real devices.
+
+All records and images remain in app-private local storage. App uninstall removes them. Profiles separate local data in software, not separate authenticated security boundaries. No personal data is uploaded. Do not use this prototype as a production children's service without consent and security review.
+
+## Build
+Install Android Studio with Android SDK 35, JDK 17, Gradle 8.9. Open this folder, sync and build. Alternatively run `gradle :app:assembleDebug`. Package name `com.wearwise.app`; min Android API 30.
+The included GitHub workflow builds a **debug preview**, not a production update. It does not publish a release or create signing keys. Configure permanent signing securely and test the APK on device before publishing.
+
+## Regression checks
+```
+python3 tests/test_database.py
+mkdir -p /tmp/wearwise-test
+javac -d /tmp/wearwise-test app/src/main/java/com/wearwise/app/MatchEngine.java tests/MatchEngineTest.java
+java -ea -cp /tmp/wearwise-test MatchEngineTest
+```
+These cover the real schema and pure match logic, not Android UI or APK compilation. Full Android SDK is required for build and emulator/device regression tests.
+
+## Production path
+Create separate private WearWise GitHub repository and Firebase project; configure auth and restricted per-user profile access; handle consent and deletion; use local SQLite as offline cache with explicit cloud sync. Use authorized affiliate/product feeds, retain retailer redirects, and verify terms for product images and prices. Add opt-in virtual try-on only after model license, compute and privacy assessment.
