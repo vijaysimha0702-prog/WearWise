@@ -134,6 +134,7 @@ class MainActivity:Activity(){
    val result=LinearLayout(this).apply{orientation=1};recognition.addView(result)
    var busy=false
    var available=emptyList<OutfitPhotoAnalyzer.Piece>()
+   val reviewed=mutableMapOf<Int,Triple<String,String,String>>()
    var active=0
    var garment=""
    var category="Top"
@@ -148,6 +149,7 @@ class MainActivity:Activity(){
    }
    fun selectPiece(i:Int){
     active=i;val piece=available[i];garment=piece.title;category=piece.category;shade=detectColor(piece.bitmap)
+    reviewed[i]?.let{garment=it.first;category=it.second;shade=it.third}
    }
    fun draw(){
     result.removeAllViews()
@@ -160,19 +162,45 @@ class MainActivity:Activity(){
      val tile=LinearLayout(this).apply{orientation=1;background=shape(if(i==active)Color.rgb(224,238,234) else bg,10);setPadding(dp(7),dp(7),dp(7),dp(5))}
      tiles.addView(tile,LinearLayout.LayoutParams(dp(108),-2).apply{marginEnd=dp(6)})
      imageCard(tile,piece.bitmap,76)
-     text(tile,"Piece ${i+1} · "+if(i==active)garment else piece.title,12,true)
+     text(tile,"Piece ${i+1} · "+if(i==active)garment else reviewed[i]?.first?:piece.title,12,true)
      tile.setOnClickListener{selectPiece(i);draw()}
     }
     text(result,"$shade $garment",19,true)
-    text(result,source.detail,12)
+    text(result,if(active in reviewed)"Confirmed for this photo" else source.detail,12)
+    btn(result,"Select area in original photo"){
+     selectArea(captured){crop->
+      val manual=OutfitPhotoAnalyzer.Piece("Selected area","",crop,"Choose the type of clothing inside your selection.")
+      available=available+manual
+      selectPiece(available.lastIndex)
+      draw()
+     }
+    }
+    if(active !in reviewed){
+     text(result,"Which garment should I style?",17,true)
+     categories.chunked(2).forEach{pair->
+      val line=horizontal(result)
+      pair.forEach{kind->choiceTile(line,kind,"",if(category==kind)sand else soft){
+       val title=if(kind==source.category&&source.detail.contains("label",true)&&source.detail.contains("%"))source.title else kind
+       reviewed[active]=Triple(title,kind,shade)
+       selectPiece(active);draw()
+      }}
+     }
+    }
     btn(result,"Correct detected clothing"){
      val editor=LinearLayout(this).apply{orientation=1;setPadding(dp(18),0,dp(18),0)}
-     val name=field(editor,"Garment name",garment);text(editor,"Category");val group=pick(editor,categories,category)
+     val name=field(editor,"Garment name",if(category.isBlank())"" else garment);text(editor,"Category");val group=pick(editor,listOf("Choose category")+categories,category)
      text(editor,"Colour");val colorChoice=pick(editor,MatchEngine.COLORS,shade)
      AlertDialog.Builder(this).setTitle("Review the garment").setView(editor).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->
-      garment=name.text.toString().trim().ifBlank{group.selectedItem.toString()};category=group.selectedItem.toString();shade=colorChoice.selectedItem.toString();draw()
+      val kind=group.selectedItem.toString()
+      if(kind !in categories)toast("Choose a category first") else{
+       val entered=name.text.toString().trim()
+       garment=if(entered.isBlank()||(kind!=category&&entered==garment))kind else entered
+       category=kind;shade=colorChoice.selectedItem.toString()
+       reviewed[active]=Triple(garment,category,shade);draw()
+      }
      }.show()
     }
+    if(active !in reviewed)return
     text(result,"Recommended matching outfit",22,true)
     text(result,"Choose an occasion",12)
     val choice=pick(result,occasions,event)
@@ -202,7 +230,7 @@ class MainActivity:Activity(){
       }
       text(tile,owned?.get("name")?:suggestion.title(),14,true)
       text(tile,if(owned!=null)"Owned" else "Shop this style",12)
-      tile.setOnClickListener{shopFor(suggestion.title(),suggestion.color,suggestion.name)}
+      tile.setOnClickListener{shopFor(owned?.get("name")?:suggestion.title(),suggestion.color,owned?.get("name")?:suggestion.name)}
      }
      look.addView(selected);look.addView(links)
      suggestions.firstOrNull()?.let{shopFor(it.title(),it.color,it.name)}
@@ -210,7 +238,7 @@ class MainActivity:Activity(){
     }
     choice.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){event=choice.selectedItem.toString();renderLook()};override fun onNothingSelected(parent:AdapterView<*>?){}}
     renderLook()
-    text(result,"Find the same garment",18,true)
+    text(result,"Search for similar clothing",18,true)
     retailerButtons(result,MatchEngine.photoShoppingQuery(currentProfile()["audience"].orEmpty(),shade,garment,"Any occasion"))
     btn(result,"Visual search with photo"){shareVisualSearch(source.bitmap)}
     text(result,"Share the selected crop only if you choose a visual-search app. Its results may be similar rather than identical.",12)
@@ -227,7 +255,8 @@ class MainActivity:Activity(){
     OutfitPhotoAnalyzer.analyze(captured){pieces,full->
      busy=false
      if(photo!==captured||screen!="Add"||!recognition.isAttachedToWindow)return@analyze
-     available=pieces.ifEmpty{listOf(OutfitPhotoAnalyzer.Piece("Clothing","Top",captured,"No reliable label · correct the garment before searching."))}
+     reviewed.clear()
+     available=pieces.ifEmpty{listOf(OutfitPhotoAnalyzer.Piece("Unidentified garment","",captured,"No reliable label · correct the garment before searching."))}
      selectPiece(0)
      status.text=if(pieces.isEmpty())"Review the suggested garment before continuing." else if(full)"${pieces.size} approximate regions found · select a garment to style." else "${pieces.size} possible categories · confirm the garment."
      draw()
@@ -248,6 +277,54 @@ class MainActivity:Activity(){
     if(newFile!=null)g?.get("photo")?.takeIf{it.isNotBlank()}?.let{File(it).delete()};editing=null;photo=null;if(pendingPhotos.isNotEmpty())nextPhoto() else show("Wardrobe")
    }catch(e:Exception){newFile?.delete();toast("Unable to save clothing")}
   }
+ }
+ private fun selectArea(original:Bitmap,done:(Bitmap)->Unit){
+  val bounds=RectF()
+  val box=RectF()
+  var x0=0f
+  var y0=0f
+  val view=object:View(this@MainActivity){
+   val brush=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+   override fun onDraw(canvas:Canvas){
+    val scale=min(width.toFloat()/original.width,height.toFloat()/original.height)
+    val dx=(width-original.width*scale)/2
+    val dy=(height-original.height*scale)/2
+    bounds.set(dx,dy,width-dx,height-dy)
+    canvas.drawBitmap(original,null,bounds,brush)
+    if(!box.isEmpty){
+     canvas.save()
+     canvas.clipOutRect(box)
+     canvas.drawColor(0x77000000)
+     canvas.restore()
+     canvas.drawRect(box,Paint().apply{color=Color.WHITE;style=Paint.Style.STROKE;strokeWidth=dp(2).toFloat()})
+    }
+   }
+   override fun onTouchEvent(e:android.view.MotionEvent):Boolean{
+    val x=e.x.coerceIn(bounds.left,bounds.right)
+    val y=e.y.coerceIn(bounds.top,bounds.bottom)
+    when(e.actionMasked){
+     android.view.MotionEvent.ACTION_DOWN->{x0=x;y0=y;box.setEmpty()}
+     android.view.MotionEvent.ACTION_MOVE,android.view.MotionEvent.ACTION_UP->box.set(min(x0,x),min(y0,y),max(x0,x),max(y0,y))
+     android.view.MotionEvent.ACTION_CANCEL->box.setEmpty()
+    }
+    invalidate()
+    return true
+   }
+  }
+  view.contentDescription="Drag across the garment to select it"
+  val wrap=LinearLayout(this)
+  wrap.addView(view,LinearLayout.LayoutParams(-1,(resources.displayMetrics.heightPixels*.50f).toInt()))
+  val dialog=AlertDialog.Builder(this).setTitle("Drag a box around one item").setView(wrap).setNegativeButton("Cancel",null).setPositiveButton("Use selection",null).create()
+  dialog.setOnShowListener{
+   dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+    val sx=original.width/bounds.width()
+    val sy=original.height/bounds.height()
+    val rect=MatchEngine.clampCrop(original.width,original.height,(box.left-bounds.left)*sx,(box.top-bounds.top)*sy,(box.right-bounds.left)*sx,(box.bottom-bounds.top)*sy)
+    if(rect==null)toast("Drag a larger box around the clothing")
+    else{dialog.dismiss();done(Bitmap.createBitmap(original,rect[0],rect[1],rect[2]-rect[0],rect[3]-rect[1]))}
+   }
+  }
+  dialog.show()
  }
  private fun loadPhoto(uri:Uri):Bitmap?{
   return ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver,uri)){decoder,info,_->
