@@ -1,5 +1,5 @@
-"""Smoke the actual installed preview; no login, cloud writes, or real shopping."""
-import re, subprocess, time, json, pathlib, xml.etree.ElementTree as ET
+"""Smoke the installed APK; no login, cloud writes, or real shopping."""
+import re, subprocess, time, json, pathlib, sys, xml.etree.ElementTree as ET
 meta=json.loads(pathlib.Path("preview/release.json").read_text())
 package=meta["packageName"]
 
@@ -10,8 +10,23 @@ def nodes():
     adb("shell", "uiautomator", "dump", "/sdcard/wearwise.xml")
     return list(ET.fromstring(adb("exec-out", "cat", "/sdcard/wearwise.xml")).iter("node"))
 
-def find(label, scroll=False, exact=True):
-    for i in range(12 if scroll else 7):
+def report_failure(kind, value, tb):
+    try:
+        print("Foreground:", "\n".join(x.strip() for x in adb("shell", "dumpsys", "activity", "activities").decode(errors="replace").splitlines() if "topResumedActivity" in x or "mResumedActivity" in x))
+        print("Process:", adb("shell", "pidof", package).decode(errors="replace"))
+    except Exception as exc:
+        print("Process diagnostic unavailable:", type(exc).__name__)
+    try:
+        print("Crash buffer:", adb("logcat", "-b", "crash", "-d", "-t", "150").decode(errors="replace"))
+        print("Visible UI labels:", [n.get("text") for n in nodes() if n.get("text")])
+    except Exception as exc:
+        print("Additional diagnostic unavailable:", type(exc).__name__)
+    sys.__excepthook__(kind, value, tb)
+
+sys.excepthook=report_failure
+
+def find(label, scroll=False, exact=True, attempts=None):
+    for i in range(attempts or (12 if scroll else 7)):
         time.sleep(0.65)
         for n in nodes():
             s=n.get("text","")
@@ -31,13 +46,15 @@ def enter(label,value,scroll=False):
     adb("shell","input","keyevent","4")
 
 def launch():
-    adb("shell","am","start","-W","-n",package+"/com.wearwise.app.MainActivity")
+    result=adb("shell","am","start","-W","-n",package+"/com.wearwise.app.MainActivity").decode(errors="replace")
+    print("Launch:", result)
+    assert "Error:" not in result and "Status: timeout" not in result, "Android activity launch failed"
 
 adb("shell","wm","size","1080x2160")
 adb("shell","wm","density","400")
 adb("shell","wm","dismiss-keyguard")
 launch()
-find("WearWise")
+find("WearWise", attempts=20)
 click("Add a clothing photo")
 enter("Clothing name","Sample%sShirt")
 click("Save to wardrobe",scroll=True)
@@ -74,4 +91,7 @@ if meta["channel"]=="preview":
     click("Check for updates",scroll=True)
     find("Preview update channel")
     click("OK")
+else:
+    find("Stable update channel", scroll=True, exact=False)
+    find("Local only · sign in to sync", scroll=True)
 print("PASS: account profile and update channel screen")
