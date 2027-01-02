@@ -521,11 +521,72 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
         else db.update("bag",current.getValue("id").toLong(),"quantity" to qty,"snapshot" to row.toString())
         bag()
     }
-    private fun checkout(row:JSONObject,size:String,qty:Int){
-        val total=row.optLong("price_paise",-1L)*qty
-        val summary=listOf(row.optString("name"),row.optString("colour"),if(size.isBlank()) "Choose size at store" else "Size "+size,"Qty "+qty,if(total>0)rupees(total) else "Check price at store").filter{it.isNotBlank()}.joinToString(" · ")
-        AlertDialog.Builder(a).setTitle("Review purchase").setMessage(summary+"\n\nConfirm your size, quantity, delivery and final price at the retailer. WearWise does not place an order.")
-            .setNegativeButton("Cancel",null).setPositiveButton("Open "+row.optString("store")){_,_->openStore(row.getString("url"))}.show()
+    private fun offers(origin:JSONObject,results:List<JSONObject>,size:String,qty:Int){
+        val page=Page("Compare prices",false)
+        val p=page.body
+        val saved=savedRows()
+        fun identity(r:JSONObject)=arrayOf(r.optString("brand"),r.optString("style_code"),r.optString("colour"),r.optString("type"))
+        val source=identity(origin)
+        val matches=(listOf(origin)+results+saved).filter { r->
+            valid(r) && (r===origin || (
+                MatchEngine.sameVariant(source,identity(r),size,sizes(r)) &&
+                (available(r,size)<0 || available(r,size)>=qty) &&
+                (qty==1 || available(r,size)>=qty)))
+        }.distinctBy { it.getString("id") }.sortedBy { it.optLong("price_paise").takeIf { v->v>0 } ?: Long.MAX_VALUE }
+        p.copyLine(origin.getString("name"),20,true)
+        p.copyLine(listOf(origin.optString("colour"),if(size.isEmpty())"Confirm size at store" else "Size "+size,"Qty "+qty).filter { it.isNotBlank() }.joinToString(" · "))
+        p.copyLine("Check size, delivery and final price at the retailer. Saved prices may have changed.",14)
+        val manual=mutableListOf<JSONObject>()
+        val prices=LinearLayout(a).apply{orientation=1}
+        p.addView(prices)
+        fun render(){
+            prices.removeAllViews()
+            val ranked=(matches+manual).sortedBy{it.optLong("price_paise").takeIf{v->v>0} ?: Long.MAX_VALUE}
+            val known=ranked.map{it.optLong("price_paise")}.filter{it>0}
+            prices.copyLine(if(ranked.size==1)"Original listing" else "Compared listings",18,true)
+            if(known.size>=2){
+                val spread=(known.last()-known.first())*qty
+                prices.copyLine(if(spread==0L)"Identical listed prices" else "Price difference · "+rupees(spread),16,true,0xff006a51.toInt())
+            }
+            for(r in ranked){
+                val card=panel()
+                val value=r.optLong("price_paise")
+                val best=known.size>=2 && value==known.first() && value<known.last()
+                card.background=if(best)box(0xffedfaf5.toInt(),0xff5eae92.toInt()) else box(-1,0xffdedfe6.toInt())
+                prices.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(10) })
+                val url=r.getString("url")
+                val store=MatchEngine.retailerForUrl(url)
+                if(best)card.copyLine("Lowest listed price",14,true,0xff006a51.toInt())
+                card.copyLine(r.getString("name"),15,true)
+                val status=when {
+                    r in manual->"Manually selected"
+                    r.optBoolean("saved") || results.isEmpty()->"Saved price"
+                    else->"Search result"
+                }
+                card.copyLine(if(value>0)rupees(value*qty)+" · "+status else "Check price at store",16,true)
+                card.cta("Buy on "+store,best){openStore(url)}
+            }
+            if(ranked.size==1)prices.copyLine("No other verified match here. Check connected stores or select a matching saved link.",14)
+        }
+        render()
+        val extra=saved.filter { r->r.optLong("price_paise")>0 && matches.none{it.optString("id")==r.optString("id")} &&
+            (size.isBlank() || sizes(r).isEmpty() || sizes(r).contains(size)) && (available(r,size)<0 || available(r,size)>=qty) }
+        if(extra.isNotEmpty()){
+            p.copyLine("Compare saved links",17,true)
+            p.copyLine("Select only the same style, colour and size. You confirm these matches.",14)
+            extra.forEach{r->
+                p.addView(CheckBox(a).apply{
+                    text=r.optString("store")+" · "+r.optString("name")+" · "+price(r)
+                    setOnCheckedChangeListener{_,checked->if(checked) manual.add(r) else manual.remove(r);render()}
+                })
+            }
+        }
+        p.cta("Check connected stores"){compare(origin.getString("url"),size)}
+        p.copyLine("Online checks require a connected server. Results appear under Shop → Results.",13)
+        page.foot.cta("View comparison history",true){
+            a.startActivity(Intent(a,ComparisonActivity::class.java).putExtra("profile",profile))
+        }
+        page.show()
     }
     fun bag(){
         val page=Page("Shopping bag",false)
@@ -571,7 +632,7 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
                 controls.copyLine("  Qty "+qty+"  ",15,true)
                 chip(controls,"+",false){adjust(1)}
                 chip(controls,"Remove",false){db.delete("bag",id);render()}
-                card.cta("Review at "+row.optString("store"),true){checkout(row,size,qty)}
+                card.cta("Compare prices",true){offers(row,emptyList(),size,qty)}
             }
             val summary=page.foot.copyLine((if(unknown)"Known subtotal" else "Subtotal")+" · "+count+"\n"+rupees(subtotal),15,true)
             summary.layoutParams=LinearLayout.LayoutParams(0,-2,1f)
@@ -616,7 +677,7 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
             chip(tools,"Share",false){
                 a.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{type="text/plain";putExtra(Intent.EXTRA_TEXT,name+"\n"+url)},"Share product"))
             }
-            chip(tools,"Compare",false){compare(url,selected)}
+
             if(!row.optBoolean("saved"))chip(tools,"♡ Save",false){saveProduct(row)}
             val brand=row.optString("brand")
             p.copyLine(if(brand.isBlank())store else brand+"  ·  "+store,15,true,0xff616478.toInt())
@@ -697,8 +758,9 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
                 }
                 return true
             }
-            page.foot.cta("Buy Now"){if(ready())checkout(row,selected,1)}
-            page.foot.cta("Add to Bag",true){if(ready())addLine(row,selected)}
+            page.foot.cta("Compare prices",true){if(ready())offers(row,rows,selected,1)}
+            page.foot.cta("Buy on "+store,false){if(ready())openStore(url)}
+            p.cta("Add to Bag",false){if(ready())addLine(row,selected)}
             p.copyLine("Delivery & services",18,true)
             p.copyLine(row.optString("delivery").ifBlank{"Check delivery for your PIN code at "+store+"."},14)
             if(row.optString("returns").isNotBlank())p.copyLine(row.optString("returns"),14)

@@ -221,6 +221,22 @@ public final class MatchEngine {
    return count>=2 && agree>=0.75*total?votes[0]:"";
   }
  }
- private MatchEngine(){}
+ private static String identity(String value){
+  if(value==null)return "";
+  String s=value.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+"," ");
+  return Set.of("unknown","n/a","none","generic","-","null").contains(s)?"":s;
+ }
+ /** A comparable listing requires explicit matching product and variant data. */
+ public static boolean sameVariant(String[] first,String[] other,String size,List<String> offered){
+  if(first.length!=4||other.length!=4)return false;
+  for(int i=0;i<4;i++){
+   String key=identity(first[i]);
+   if(key.isEmpty()||!key.equals(identity(other[i])))return false;
+  }
+  if(size.isEmpty())return offered.isEmpty();
+  for(String option:offered)if(identity(size).equals(identity(option))&&!identity(size).isEmpty())return true;
+  return false;
+ }
+ private MatchEngine(){} {}
 }
 

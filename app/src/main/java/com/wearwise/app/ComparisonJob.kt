@@ -124,7 +124,7 @@ class ComparisonActivity:Activity(){
         val original=data.optString("original")
         val price=data.optLong("price_paise",0)
         if(MatchEngine.productKey(original).isNotBlank()){
-            button("Original · "+MatchEngine.retailerForUrl(original)+(if(price>0) " · ₹"+java.math.BigDecimal.valueOf(price,2) else " · check price")){
+            button("Buy on "+MatchEngine.retailerForUrl(original)+(if(price>0) " · ₹"+java.math.BigDecimal.valueOf(price,2) else " · check price")){
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(original))) }
             }
         }
@@ -139,7 +139,7 @@ class ComparisonActivity:Activity(){
                 val url=row.getString("url")
                 if(MatchEngine.productKey(url).isBlank())continue
                 label(row.getString("name"))
-                button(MatchEngine.retailerForUrl(url)+" · ₹"+java.math.BigDecimal.valueOf(row.getLong("price_paise"),2)){
+                button("Buy on "+MatchEngine.retailerForUrl(url)+" · ₹"+java.math.BigDecimal.valueOf(row.getLong("price_paise"),2)){
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url))) }
                 }
             }

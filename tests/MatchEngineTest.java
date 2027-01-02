@@ -1,6 +1,19 @@
 import com.wearwise.app.MatchEngine;
 public class MatchEngineTest {
  public static void main(String[] args){
+  String[] item={"Acme","P-1","Black","trousers"};
+  String[] equivalent={"ACME","p-1","black","Trousers"};
+  var sizes=java.util.List.of("30","32");
+  assert MatchEngine.sameVariant(item,equivalent,"32",sizes);
+  assert !MatchEngine.sameVariant(item,equivalent,"34",sizes);
+  assert !MatchEngine.sameVariant(item,equivalent,"",sizes);
+  assert !MatchEngine.sameVariant(item,equivalent,"32",java.util.List.of());
+  for(int i=0;i<4;i++){
+   var changed=item.clone();changed[i]="other";
+   assert !MatchEngine.sameVariant(item,changed,"32",sizes);
+   changed[i]="unknown";
+   assert !MatchEngine.sameVariant(changed,changed,"32",sizes);
+  }
   var learner=new MatchEngine.GarmentLearner();
   java.util.function.IntFunction<byte[]> patterned=shift->{
    int[] px=new int[1024];
