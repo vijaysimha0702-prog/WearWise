@@ -1,7 +1,7 @@
 import sqlite3, pathlib, re, tempfile
 source=(pathlib.Path(__file__).parents[1]/'app/src/main/java/com/wearwise/app/Db.kt').read_text()
 statements=re.findall(r'db\.execSQL\("([^"]+)"\)',source)
-assert len(statements)==20, statements
+assert len(statements)==22, statements
 with tempfile.TemporaryDirectory() as directory:
  path=pathlib.Path(directory)/'test.db'
  db=sqlite3.connect(path);db.execute('PRAGMA foreign_keys=ON')
@@ -30,6 +30,16 @@ with tempfile.TemporaryDirectory() as directory:
  db.execute("INSERT INTO training_examples VALUES(1,1,'a','vec','Top','Shirt','Navy')")
  db.execute("INSERT INTO training_examples VALUES(2,2,'a','vec','Bottom','Jeans','Blue')")
  db.execute("UPDATE training_examples SET label='Tee' WHERE profile_id=1 AND fingerprint='a'")
+ for statement in statements[20:]:db.execute(statement)
+ db.execute("INSERT INTO item_details VALUES(1,'{}')")
+ db.execute("INSERT INTO bag VALUES(1,1,'abc','Black','30',2,'{}')")
+ db.execute("INSERT INTO bag VALUES(2,1,'abc','Black','32',1,'{}')")
+ db.execute("INSERT INTO bag VALUES(3,2,'abc','Black','30',1,'{}')")
+ for size,qty in [('30',1),('34',0),('34',11)]:
+  try:
+   db.execute("INSERT INTO bag VALUES(4,1,'abc','Black',?,?,'{}')",(size,qty))
+   raise AssertionError('Invalid bag line accepted')
+  except sqlite3.IntegrityError:pass
  db.commit();db.close()
  db=sqlite3.connect(path);db.execute('PRAGMA foreign_keys=ON')
  assert db.execute("SELECT COUNT(*) FROM garments WHERE profile_id=1").fetchone()[0]==3
@@ -41,7 +51,10 @@ with tempfile.TemporaryDirectory() as directory:
  assert db.execute("SELECT color FROM garments WHERE id=1").fetchone()[0]=='Green'
  db.execute("DELETE FROM garments WHERE id=1")
  assert db.execute("SELECT anchor_id FROM outfits WHERE id=1").fetchone()[0] is None
+ assert db.execute("SELECT SUM(quantity) FROM bag WHERE profile_id=1").fetchone()==(3,)
  db.execute("DELETE FROM profiles WHERE id=1")
+ assert db.execute("SELECT profile_id FROM bag").fetchall()==[(2,)]
+ assert db.execute("SELECT count(*) FROM item_details").fetchone()==(0,)
  assert db.execute("SELECT profile_id, label FROM training_examples").fetchall()==[(2,'Jeans')]
  for table in ['outfits','wear_history','shopping','wishlist','product_photos']:
   assert db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]==0

@@ -122,4 +122,17 @@ class SearchTests(unittest.TestCase):
             self.assertEqual(result['unavailable'],['Flipkart'])
             self.assertEqual(len(result['products']),1)
 
+    def test_product_details(self):
+        p=dict(self.row,price_paise=101100,mrp_paise=399900,offer_paise=91000,offer_terms='Eligible card only',
+               sizes=['30','32'],stock={'30':9,'32':0,'34':-1},images=['https://example.org/front','file:///bad'],size_chart='Waist in inches')
+        q=api.Query(index=0,type=p['type'],colour=p['colour'])
+        r=api.rank([p],q)[0]
+        self.assertEqual(r['stock'],{'30':9,'32':0})
+        self.assertEqual(r['images'],['https://example.org/front'])
+        self.assertEqual(r['mrp_paise']-r['price_paise'],298800)
+        self.assertEqual(r['price_paise']-r['offer_paise'],10100)
+        self.assertNotIn('offer_paise',api.details(dict(p,offer_terms=''),101100))
+        self.assertNotIn('mrp_paise',api.details(dict(p,mrp_paise=90000),101100))
+        self.assertFalse(api.rank([dict(p,in_stock=False)],q))
+
 if __name__=='__main__':unittest.main()

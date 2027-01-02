@@ -4,7 +4,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.content.ContentValues
 
-class Db(context:Context):SQLiteOpenHelper(context,"wearwise.db",null,5){
+class Db(context:Context):SQLiteOpenHelper(context,"wearwise.db",null,6){
  override fun onConfigure(db:SQLiteDatabase){db.setForeignKeyConstraintsEnabled(true)}
  override fun onCreate(db:SQLiteDatabase){
   db.execSQL("CREATE TABLE profiles(id INTEGER PRIMARY KEY, name TEXT NOT NULL, audience TEXT NOT NULL, size TEXT NOT NULL DEFAULT '', style TEXT NOT NULL DEFAULT '', budget INTEGER NOT NULL DEFAULT 2000, colors TEXT NOT NULL DEFAULT '', brands TEXT NOT NULL DEFAULT '')")
@@ -18,13 +18,15 @@ class Db(context:Context):SQLiteOpenHelper(context,"wearwise.db",null,5){
   migrateV3(db)
   migrateV4(db)
   migrateV5(db)
+  migrateV6(db)
  }
  override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int){
-  require(oldVersion in 1..4&&newVersion==5){"Unsupported database migration"}
+  require(oldVersion in 1..5&&newVersion==6){"Unsupported database migration"}
   if(oldVersion<2)migrateV2(db)
   if(oldVersion<3)migrateV3(db)
   if(oldVersion<4)migrateV4(db)
-  migrateV5(db)
+  if(oldVersion<5)migrateV5(db)
+  migrateV6(db)
  }
  private fun migrateV2(db:SQLiteDatabase){
   db.execSQL("ALTER TABLE profiles ADD COLUMN measurements TEXT NOT NULL DEFAULT ''")
@@ -46,6 +48,10 @@ class Db(context:Context):SQLiteOpenHelper(context,"wearwise.db",null,5){
  }
  private fun migrateV5(db:SQLiteDatabase){
   db.execSQL("CREATE TABLE training_examples(id INTEGER PRIMARY KEY, profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, fingerprint TEXT NOT NULL, features TEXT NOT NULL, category TEXT NOT NULL, label TEXT NOT NULL, color TEXT NOT NULL, UNIQUE(profile_id,fingerprint))")
+ }
+ private fun migrateV6(db:SQLiteDatabase){
+  db.execSQL("CREATE TABLE bag(id INTEGER PRIMARY KEY, profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, product TEXT NOT NULL, color TEXT NOT NULL, size TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 10), snapshot TEXT NOT NULL, UNIQUE(profile_id,product,color,size))")
+  db.execSQL("CREATE TABLE item_details(id INTEGER PRIMARY KEY REFERENCES wishlist(id) ON DELETE CASCADE, snapshot TEXT NOT NULL)")
  }
  fun insert(table:String,vararg fields:Pair<String,Any?>):Long= writableDatabase.insertOrThrow(table,null,values(*fields))
  fun update(table:String,id:Long,vararg fields:Pair<String,Any?>){writableDatabase.update(table,values(*fields),"id=?",arrayOf(id.toString()))}

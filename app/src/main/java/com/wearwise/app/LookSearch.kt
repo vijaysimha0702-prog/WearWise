@@ -272,12 +272,13 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
         return key.isNotBlank() && key==row.optString("id")
     }
     private fun savedRows():List<JSONObject>{
-        val saved=db.rows("SELECT w.id,w.title,w.url,w.price_paise,w.retailer,p.category FROM wishlist w LEFT JOIN product_photos p ON p.id=w.id WHERE w.profile_id=? ORDER BY w.created DESC",profile.toString())
+        val saved=db.rows("SELECT w.id,w.title,w.url,w.price_paise,w.retailer,p.category,d.snapshot FROM wishlist w LEFT JOIN item_details d ON d.id=w.id LEFT JOIN product_photos p ON p.id=w.id WHERE w.profile_id=? ORDER BY w.created DESC",profile.toString())
         return saved.map { r->
             val name=r.getValue("title")
             val kind=name.lowercase().split(" ").lastOrNull { category(it).isNotBlank() }.orEmpty()
-            JSONObject().put("name",name).put("url",r["url"]).put("id",MatchEngine.productKey(r["url"]))
-                .put("type",kind).put("store",r["retailer"]).put("price_paise",r["price_paise"]?.toLongOrNull() ?: -1L)
+            val snapshot=runCatching{JSONObject(r.getValue("snapshot"))}.getOrNull() ?: JSONObject()
+            snapshot.put("name",name).put("url",r["url"]).put("id",MatchEngine.productKey(r["url"]))
+                .put("type",snapshot.optString("type").ifBlank{kind}).put("store",r["retailer"]).put("price_paise",r["price_paise"]?.toLongOrNull() ?: -1L)
                 .put("category",r["category"]).put("savedId",r["id"]).put("saved",true)
         }.filter { valid(it) }
     }
@@ -451,8 +452,138 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
         }
     }
 
+    private val accent=0xffcd174f.toInt()
+    private val ink=0xff202333.toInt()
+    private fun box(fill:Int,border:Int=fill,r:Int=14)=android.graphics.drawable.GradientDrawable().apply{
+        setColor(fill);setStroke(dp(1),border);cornerRadius=dp(r).toFloat()
+    }
+    private fun LinearLayout.copyLine(s:String,sp:Int=15,bold:Boolean=false,tint:Int=ink):TextView {
+        val v=TextView(a).apply{
+            text=s;textSize=sp.toFloat();setTextColor(tint)
+            if(bold)setTypeface(null,android.graphics.Typeface.BOLD)
+            setPadding(0,dp(5),0,dp(5))
+        }
+        addView(v)
+        return v
+    }
+    private fun LinearLayout.cta(s:String,filled:Boolean=false,click:()->Unit):Button {
+        val horizontal=orientation==LinearLayout.HORIZONTAL
+        val button=Button(a).apply {
+            text=s;isAllCaps=false;textSize=15f;setTypeface(null,android.graphics.Typeface.BOLD)
+            setTextColor(if(filled) -1 else accent)
+            background=box(if(filled) accent else -1,accent,11)
+            minimumWidth=0;minWidth=0
+            setPadding(dp(7),0,dp(7),0)
+            setOnClickListener{click()}
+        }
+        addView(button,LinearLayout.LayoutParams(if(horizontal) 0 else -1,dp(50),if(horizontal) 1f else 0f).apply{setMargins(dp(3),dp(4),dp(3),dp(4))})
+        return button
+    }
+    private fun LinearLayout.band():LinearLayout=LinearLayout(a).also{it.gravity=17;addView(it,-1,-2)}
+    private inner class Page(title:String,bagLink:Boolean){
+        val window=android.app.Dialog(a,android.R.style.Theme_Material_Light_NoActionBar)
+        val root=LinearLayout(a).apply{orientation=1;setBackgroundColor(-1)}
+        val top=root.band()
+        val scroller=ScrollView(a)
+        val body=LinearLayout(a).apply{orientation=1;setPadding(dp(16),0,dp(16),dp(16))}
+        val foot=LinearLayout(a).apply{setPadding(dp(10),dp(7),dp(10),dp(7));elevation=dp(9).toFloat();setBackgroundColor(-1)}
+        init{
+            top.setPadding(dp(12),dp(4),dp(12),dp(4))
+            top.copyLine("‹",31,true).apply{contentDescription="Back";gravity=17;minimumWidth=dp(44);setOnClickListener{window.dismiss()}}
+            top.copyLine(title,19,true).layoutParams=LinearLayout.LayoutParams(0,-2,1f)
+            if(bagLink) top.copyLine("Bag",16,true,accent).apply{gravity=17;minimumWidth=dp(62);minimumHeight=dp(48);setOnClickListener{bag()}}
+            root.addView(scroller,LinearLayout.LayoutParams(-1,0,1f))
+            scroller.addView(body)
+            root.addView(foot,-1,-2)
+            window.setContentView(root)
+            window.window?.setDecorFitsSystemWindows(false)
+            root.setOnApplyWindowInsetsListener{v,w->
+                val bars=w.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout() or android.view.WindowInsets.Type.ime())
+                v.setPadding(bars.left,bars.top,bars.right,bars.bottom);w
+            }
+        }
+        fun show(){window.show();window.window?.setLayout(-1,-1)}
+    }
+    private fun rupees(value:Long)=java.text.NumberFormat.getCurrencyInstance(java.util.Locale("en","IN")).apply{
+        minimumFractionDigits=if(value%100L==0L)0 else 2
+    }.format(java.math.BigDecimal.valueOf(value,2))
+    private fun available(row:JSONObject,size:String):Int =
+        row.optJSONObject("stock")?.optInt(size,-1) ?: -1
+    private fun limit(row:JSONObject,size:String)=available(row,size).let{if(it<0)10 else minOf(it,10)}
+    private fun addLine(row:JSONObject,size:String){
+        if(!valid(row))return
+        val key=row.getString("id")
+        val color=row.optString("colour")
+        val current=db.rows("SELECT id,quantity FROM bag WHERE profile_id=? AND product=? AND color=? AND size=?",profile.toString(),key,color,size).firstOrNull()
+        val qty=(current?.get("quantity")?.toInt() ?: 0)+1
+        if(qty>limit(row,size)){message("Quantity limit reached");return}
+        if(current==null)db.insert("bag","profile_id" to profile,"product" to key,"color" to color,"size" to size,"quantity" to qty,"snapshot" to row.toString())
+        else db.update("bag",current.getValue("id").toLong(),"quantity" to qty,"snapshot" to row.toString())
+        bag()
+    }
+    private fun checkout(row:JSONObject,size:String,qty:Int){
+        val total=row.optLong("price_paise",-1L)*qty
+        val summary=listOf(row.optString("name"),row.optString("colour"),if(size.isBlank()) "Choose size at store" else "Size "+size,"Qty "+qty,if(total>0)rupees(total) else "Check price at store").filter{it.isNotBlank()}.joinToString(" · ")
+        AlertDialog.Builder(a).setTitle("Review purchase").setMessage(summary+"\n\nConfirm your size, quantity, delivery and final price at the retailer. WearWise does not place an order.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Open "+row.optString("store")){_,_->openStore(row.getString("url"))}.show()
+    }
+    fun bag(){
+        val page=Page("Shopping bag",false)
+        fun render(){
+            val p=page.body
+            p.removeAllViews();page.foot.removeAllViews()
+            val lines=db.rows("SELECT * FROM bag WHERE profile_id=? ORDER BY id DESC",profile.toString())
+            if(lines.isEmpty()){
+                p.copyLine("Your bag is empty",22,true)
+                page.foot.cta("Continue shopping",true){page.window.dismiss()}
+                return
+            }
+            p.copyLine("Saved prices · confirm at each retailer",14,false,0xff62667a.toInt())
+            var subtotal=0L
+            var unknown=false
+            var count=0
+            lines.forEach{line->
+                val row=JSONObject(line.getValue("snapshot"))
+                val qty=line.getValue("quantity").toInt()
+                val size=line.getValue("size")
+                val id=line.getValue("id").toLong()
+                val amount=row.optLong("price_paise",-1L)
+                count+=qty
+                if(amount>0)subtotal+=amount*qty else unknown=true
+                val card=panel().apply{background=box(-1,0xffdedfe6.toInt())}
+                p.addView(card,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(12)})
+                val lineView=card.band()
+                val thumb=LinearLayout(a)
+                lineView.addView(thumb,LinearLayout.LayoutParams(dp(86),-2))
+                preview(thumb,row,108)
+                val desc=panel()
+                lineView.addView(desc,LinearLayout.LayoutParams(0,-2,1f))
+                desc.copyLine(row.getString("name"),16,true)
+                desc.copyLine(listOf(row.optString("store"),line.getValue("color"),if(size.isBlank())"Size at store" else "Size "+size).filter{it.isNotBlank()}.joinToString(" · "),13)
+                desc.copyLine(if(amount>0)rupees(amount*qty) else "Check price",17,true)
+                val controls=card.band()
+                fun adjust(change:Int){
+                    val next=qty+change
+                    if(next in 1..limit(row,size)){db.update("bag",id,"quantity" to next);render()}
+                    else message("Quantity limit reached")
+                }
+                chip(controls,"−",false){adjust(-1)}
+                controls.copyLine("  Qty "+qty+"  ",15,true)
+                chip(controls,"+",false){adjust(1)}
+                chip(controls,"Remove",false){db.delete("bag",id);render()}
+                card.cta("Review at "+row.optString("store"),true){checkout(row,size,qty)}
+            }
+            val summary=page.foot.copyLine((if(unknown)"Known subtotal" else "Subtotal")+" · "+count+"\n"+rupees(subtotal),15,true)
+            summary.layoutParams=LinearLayout.LayoutParams(0,-2,1f)
+            page.foot.cta("Keep shopping"){page.window.dismiss()}
+        }
+        render()
+        page.show()
+    }
+
     private fun detail(initial:JSONObject,rows:List<JSONObject>){
-        val p=panel()
+        val page=Page("Product details",true)
+        val p=page.body
         val variants=rows.filter { row->
             row==initial || (initial.optString("brand").isNotBlank() && initial.optString("style_code").isNotBlank()
                 && initial.optString("brand")==row.optString("brand") && initial.optString("style_code")==row.optString("style_code")
@@ -465,26 +596,113 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
             val colour=row.optString("colour")
             val t=row.optString("type")
             val store=row.getString("store")
-            preview(p,row,228)
-            p.addView(TextView(a).apply { text=name; textSize=21f; setTypeface(null,android.graphics.Typeface.BOLD) })
-            p.label(listOf(row.optString("brand"),store,price(row)).filter { it.isNotBlank() }.joinToString(" · "))
-            if(row.optBoolean("keyword")) p.label("Keyword result · verify the design")
-            if(row.optBoolean("saved")) p.label("Saved details · prices may have changed")
+            page.foot.removeAllViews()
+            page.scroller.scrollTo(0,0)
+            val gallery=LinearLayout(a).apply{orientation=1}
+            p.addView(gallery)
+            val photos=mutableListOf(row.optString("image"))
+            row.optJSONArray("images")?.let{arr->for(i in 0 until minOf(8,arr.length()))photos.add(arr.optString(i))}
+            val views=photos.distinct().filter{it.startsWith("https://")}
+            val picker=strip(p)
+            fun display(index:Int){
+                gallery.removeAllViews();picker.removeAllViews()
+                val shot=if(views.isEmpty())row else JSONObject(row.toString()).put("image",views[index])
+                preview(gallery,shot,if(views.isEmpty() && row.optBoolean("saved"))180 else 300)
+                if(views.size>1) views.indices.forEach{i->chip(picker,"Photo "+(i+1),i==index){display(i)}}
+            }
+            display(0)
+            var selected=""
+            val tools=strip(p)
+            chip(tools,"Share",false){
+                a.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{type="text/plain";putExtra(Intent.EXTRA_TEXT,name+"\n"+url)},"Share product"))
+            }
+            chip(tools,"Compare",false){compare(url,selected)}
+            if(!row.optBoolean("saved"))chip(tools,"♡ Save",false){saveProduct(row)}
+            val brand=row.optString("brand")
+            p.copyLine(if(brand.isBlank())store else brand+"  ·  "+store,15,true,0xff616478.toInt())
+            p.copyLine(name,20,true)
+            val amount=row.optLong("price_paise",-1)
+            val mrp=row.optLong("mrp_paise",-1)
+            val prices=p.band()
+            if(mrp>amount && amount>0){
+                prices.copyLine("MRP "+rupees(mrp),14,false,0xff6c6d79.toInt()).apply{paintFlags=paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG}
+            }
+            prices.copyLine(if(amount>0)"  "+rupees(amount)+"  " else "Check price at store",21,true)
+            if(mrp>amount && amount>0)prices.copyLine(((mrp-amount)*100/mrp).toString()+"% off",15,true,0xffa45100.toInt())
+            val offer=row.optLong("offer_paise",0)
+            if(offer in 1L until amount && row.optString("offer_terms").isNotBlank()){
+                val deal=panel().apply{background=box(0xffefebff.toInt())}
+                p.addView(deal)
+                deal.copyLine("Get it for "+rupees(offer),18,true)
+                deal.copyLine("Extra "+rupees(amount-offer)+" off · View terms",14,true,0xff006a51.toInt())
+                deal.setOnClickListener{AlertDialog.Builder(a).setTitle("Offer conditions").setMessage(row.getString("offer_terms")).setPositiveButton("Close",null).show()}
+            }
+            if(row.optBoolean("keyword")) p.copyLine("Keyword result · verify the design",13)
+            if(row.optBoolean("saved")) p.copyLine("Saved details · confirm current prices and stock",13)
             if(colour.isNotBlank()){
-                p.label("Colour")
+                p.copyLine("Colour   "+colour,17,true)
                 val colours=strip(p)
                 variants.filter { it.optString("colour").isNotBlank() }.distinctBy { it.optString("colour") }.forEach { option->
-                    chip(colours,option.optString("colour"),option.optString("colour")==colour){draw(option)}
+                    val active=option.optString("colour")==colour
+                    val thumb=LinearLayout(a).apply{
+                        orientation=1;setPadding(dp(4),dp(4),dp(4),dp(4))
+                        background=box(-1,if(active)accent else 0xffdedfe6.toInt(),12)
+                        setOnClickListener{if(!active)draw(option)}
+                    }
+                    colours.addView(thumb,LinearLayout.LayoutParams(dp(86),-2).apply{marginEnd=dp(9)})
+                    if(option.optString("image").isNotBlank())preview(thumb,option,88)
+                    thumb.copyLine(option.optString("colour"),13,active).gravity=17
                 }
             }
-            var selected=""
-            val sizesLine=strip(p)
-            fun options(){
-                sizesLine.removeAllViews();sizesLine.label("Size  ")
-                sizes(row).distinct().forEach { s->chip(sizesLine,s,selected==s){selected=s;options()} }
+            val choices=sizes(row).distinct().filter{it.isNotBlank()}
+            val header=p.band()
+            header.copyLine("Select size",18,true).layoutParams=LinearLayout.LayoutParams(0,-2,1f)
+            val chart=row.optString("size_chart")
+            if(chart.isNotBlank())header.copyLine("Size chart ›",15,true,accent).setOnClickListener{
+                AlertDialog.Builder(a).setTitle("Size chart").setMessage(chart).setPositiveButton("Close",null).show()
             }
-            if(sizes(row).isNotEmpty()){options()}
-            else p.label("Check size and stock with the retailer")
+            val sizeBar=HorizontalScrollView(a)
+            val sizesLine=LinearLayout(a)
+            sizeBar.addView(sizesLine);p.addView(sizeBar)
+            fun options(){
+                sizesLine.removeAllViews()
+                choices.forEach { s->
+                    val left=available(row,s)
+                    val cell=LinearLayout(a).apply{orientation=1}
+                    sizesLine.addView(cell,LinearLayout.LayoutParams(-2,-2).apply{marginEnd=dp(7)})
+                    val btn=cell.cta(s,selected==s){selected=s;options()}
+                    btn.minimumWidth=dp(54)
+                    btn.isEnabled=left!=0
+                    if(left==0)btn.alpha=0.42f
+                    if(left in 0..9)cell.copyLine(if(left==0)"Sold out" else "$left left",12,true,0xff9d5100.toInt()).gravity=17
+                }
+            }
+            if(choices.isNotEmpty())options() else {
+                p.copyLine("Sizes are unavailable. Confirm your size at the store.",14)
+                if(row.optBoolean("saved"))chip(strip(p),"Add my size",false){
+                    val editor=panel()
+                    val input=editor.field("Preferred size")
+                    AlertDialog.Builder(a).setTitle("Your preferred size").setMessage("This choice does not confirm availability.")
+                        .setView(editor).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->
+                            selected=input.text.toString().trim().take(20)
+                            header.getChildAt(0).let{(it as TextView).text=if(selected.isBlank())"Select size" else "My size · "+selected}
+                        }.show()
+                }
+            }
+            fun ready():Boolean{
+                if(choices.isNotEmpty() && selected.isEmpty()){
+                    page.scroller.smoothScrollTo(0,header.top)
+                    message("Select an available size first")
+                    return false
+                }
+                return true
+            }
+            page.foot.cta("Buy Now"){if(ready())checkout(row,selected,1)}
+            page.foot.cta("Add to Bag",true){if(ready())addLine(row,selected)}
+            p.copyLine("Delivery & services",18,true)
+            p.copyLine(row.optString("delivery").ifBlank{"Check delivery for your PIN code at "+store+"."},14)
+            if(row.optString("returns").isNotBlank())p.copyLine(row.optString("returns"),14)
+            p.copyLine("Style it your way",18,true)
             val tabs=strip(p)
             val content=panel()
             p.addView(content)
@@ -520,10 +738,10 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
             switchTab(true)
             p.action("I like this · compare prices"){compare(url,selected)}
             if(!row.optBoolean("saved")) saveActions(p,row,t)
-            p.action("Buy on "+store){openStore(url)}
+
         }
         draw(initial)
-        dialog("Product details",p)
+        page.show()
     }
 
     private fun openStore(url:String){
@@ -592,20 +810,23 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
         p.action("View details"){detail(row,rows)}
         p.action("I like this"){compare(row.getString("url"))}
     }
+    private fun saveProduct(row:JSONObject){
+        val saved=db.rows("SELECT url FROM wishlist WHERE profile_id=?",profile.toString())
+        if(saved.any { MatchEngine.productKey(it["url"])==row.getString("id") }){message("Already saved");return}
+        val sql=db.writableDatabase
+        sql.beginTransaction()
+        try{
+            val id=db.insert("wishlist","profile_id" to profile,"title" to row.getString("name"),"retailer" to row.getString("store"),"price_paise" to row.getLong("price_paise"),"url" to row.getString("url"),"created" to System.currentTimeMillis())
+            db.insert("item_details","id" to id,"snapshot" to row.toString())
+            sql.setTransactionSuccessful()
+            message("Saved to wishlist")
+        }catch(e:android.database.SQLException){message("Could not save product")}
+        finally{sql.endTransaction()}
+    }
+
     private fun saveActions(p:LinearLayout,row:JSONObject,t:String){
-        val url=row.getString("url")
         val name=row.getString("name")
-        val store=row.getString("store")
-        val price=row.getLong("price_paise")
-        val colour=row.getString("colour")
-        p.action("Save to wishlist"){
-            val saved=db.rows("SELECT url FROM wishlist WHERE profile_id=?",profile.toString())
-            if(saved.any { MatchEngine.productKey(it["url"])==row.getString("id") }) message("Already saved")
-            else {
-                db.insert("wishlist","profile_id" to profile,"title" to name,"retailer" to store,"price_paise" to price,"url" to url,"created" to System.currentTimeMillis())
-                message("Saved to wishlist")
-            }
-        }
+        val colour=row.optString("colour")
         p.action("I own this"){
             if(db.rows("SELECT id FROM garments WHERE profile_id=? AND name=? AND color=?",profile.toString(),name,colour).isNotEmpty()) message("Already in wardrobe")
             else {

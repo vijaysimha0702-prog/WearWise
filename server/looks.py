@@ -109,10 +109,30 @@ def product_id(url):
     m=re.search(pattern,u.path)
     if m:return store,store+'/'+m[1].lower()
 
+def details(p,price):
+    extra={}
+    for key in ('size_chart','returns','delivery'):
+        value=p.get(key)
+        if isinstance(value,str) and value.strip():extra[key]=value.strip()[:1200]
+    mrp=p.get('mrp_paise')
+    if type(mrp)==int and price<mrp<=999999999:extra['mrp_paise']=mrp
+    offer=p.get('offer_paise')
+    terms=p.get('offer_terms')
+    if type(offer)==int and 0<offer<price and isinstance(terms,str) and terms.strip():
+        extra.update(offer_paise=offer,offer_terms=terms.strip()[:800])
+    stock=p.get('stock')
+    if isinstance(stock,dict):
+        extra['stock']={str(k):v for k,v in list(stock.items())[:50] if type(v)==int and v>=0}
+    gallery=p.get('images')
+    if isinstance(gallery,list):
+        extra['images']=[url for url in gallery[:8] if isinstance(url,str) and url.startswith('https://') and len(url)<2048]
+    return extra
+
 def rank(rows,q):
     out=[]
     for p in rows[:500]:
         try:
+            if not isinstance(p,dict) or p.get('in_stock') is False:continue
             store,key=product_id(p['url'])
             score=float(p['visual'])
             price=int(p['price_paise'])
@@ -124,7 +144,7 @@ def rank(rows,q):
             sizes=p.get('sizes') or []
             if not isinstance(sizes,list) or not p['name'].strip():continue
             value=0.8*score+0.15*(colour.casefold()==q.colour.strip().casefold())+0.05/(1+price/100000)
-            out.append((value,dict(id=key,store=store,type=q.type,brand=str(p.get('brand') or '')[:80],style_code=str(p.get('style_code') or '')[:80],url=p['url'],image=image,name=p['name'],price_paise=price,colour=colour,sizes=[str(v) for v in sizes if str(v).strip()])))
+            out.append((value,dict(id=key,store=store,type=q.type,brand=str(p.get('brand') or '')[:80],style_code=str(p.get('style_code') or '')[:80],url=p['url'],image=image,name=p['name'],price_paise=price,colour=colour,sizes=[str(v) for v in sizes[:50] if isinstance(v,(str,int)) and str(v).strip()],**details(p,price))))
         except (ValueError,KeyError,TypeError,AttributeError,OverflowError):continue
     ids=set(q.exclude)
     images=set()
@@ -348,7 +368,11 @@ def flipkart(q):
             image=urlsplit(image)._replace(scheme='https').geturl()
             name=p['title'].strip()
             if not name or not 0<amount<=999999999:continue
-            rows.append(dict(id=key,url=url,store=store,image=image,name=name,price_paise=amount,
+            mrp=p.get('maximumRetailPrice')
+            extra={}
+            if isinstance(mrp,dict) and mrp.get('currency')=='INR' and type(mrp.get('amount')) in (float,int):
+                extra=details({'mrp_paise':int(decimal.Decimal(str(mrp['amount']))*100)},amount)
+            rows.append(dict(id=key,url=url,store=store,image=image,name=name,price_paise=amount,**extra,
                 brand=str(p.get('productBrand') or ''),colour=str(p.get('color') or ''),type=q.type,
                 sizes=[str(p['size'])] if p.get('size') else [],keyword=True))
         except (TypeError,KeyError,ValueError,AttributeError,decimal.InvalidOperation,OverflowError):continue

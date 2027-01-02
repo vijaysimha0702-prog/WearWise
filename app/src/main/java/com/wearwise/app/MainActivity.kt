@@ -601,6 +601,10 @@ class MainActivity:Activity(){
   val title=horizontal(body)
   val heading=text(title,"Shop",26,true)
   heading.layoutParams=LinearLayout.LayoutParams(0,-2,1f)
+  text(title,"Bag",15,true).apply{
+   setTextColor(green);gravity=17;minimumHeight=dp(46);minimumWidth=dp(60)
+   setOnClickListener{LookSearch(this@MainActivity,db,profile).bag()}
+  }
   text(title,"History",15,true).apply{
    setTextColor(green);gravity=17;minimumHeight=dp(46);minimumWidth=dp(82)
    setOnClickListener{show("History")}
