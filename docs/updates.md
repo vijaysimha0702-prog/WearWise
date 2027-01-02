@@ -3,7 +3,7 @@ Profile → App version → Check for updates reads Firestore `releases/android`
 
 The old 0.1–0.4 debug preview is `com.wearwise.app` and uses transient CI debug certificates. The new stable application ID is `com.wearwise.mobile` to avoid overwriting the preview. Keep the preview installed to preserve locally stored photos and wardrobe records; automatic migration between packages is not currently implemented. Future stable APKs use the permanent WearWise certificate, and monotonically increasing CI version code. Do not uninstall a preview that contains data.
 
-## Required setup (not yet configured)
+## Required setup and verification
 1. Create dedicated Firebase project with a project ID starting `wearwise`; register `com.wearwise.mobile` and enable Cloud Firestore and Email/Password auth. Deploy the tested rules to that specific project, not Rural Company.
 2. Create and privately retain a permanent PKCS12 keystore with alias `wearwise`; do not commit or share the keystore, password or service account in chat.
 3. Configure GitHub repository secrets: `WEARWISE_SIGNING_KEY_B64` (base64 keystore), `WEARWISE_SIGNING_PASSWORD`, `WEARWISE_GOOGLE_SERVICES_JSON_B64` (base64 stable app config), `WEARWISE_FIREBASE_RELEASE_SERVICE_ACCOUNT` (dedicated minimal Firestore write service account JSON). Prefer a short-lived identity mechanism in production. Keep secrets restricted and rotate service credentials as appropriate, never rotate the APK signing key without a planned migration.
@@ -11,3 +11,6 @@ The old 0.1–0.4 debug preview is `com.wearwise.app` and uses transient CI debu
 5. Run main workflow. Without complete configuration it builds a preview only and does not publish stable releases or write Firestore. Stable publishing is after all three CI jobs pass. The server writes only `releases/android` and checks prior release identity/version in a transaction.
 
 Do not configure billing or reuse another app's credentials. A permanently signed release is not yet available. Actual on-device install/update must still be tested with a stable package once configured.
+
+## Release setup status (2027-01-02)
+Firebase project `wearwise-7a780` is on Spark. The owner reports configuring the signing secrets, Firebase Android config, expected certificate fingerprint and dedicated release service account. CI must independently validate these inputs before a stable release is claimed. The release account custom role permits Firestore transaction access and document get/create/update, not deletion; these permissions apply at project scope, not just the release document. Protect and rotate the release credential. Preserve a private backup of the PKCS12 Android signing key and a separate password backup. Never publish credentials in logs or source.
