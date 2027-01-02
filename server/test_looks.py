@@ -59,4 +59,47 @@ class SearchTests(unittest.TestCase):
         q.similar=True
         self.assertEqual(len(api.rank([self.row,dict(other,visual=.6)],q)),1)
 
+
+    def test_research(self):
+        url=self.row['url']
+        self.assertEqual(self.client.post('/research',json={'url':'https://other.example/a'}).status_code,422)
+        self.assertEqual(self.client.post('/research',json={'url':url}).status_code,503)
+        offer=dict(url=url,variant_id='navy-M',price_paise=90000,in_stock=True)
+        data=dict(product_id='Myntra/123',variant_id='navy-M',reviews=['fits well','shrinks','shrinks'],
+                  offers=[offer,dict(offer,price_paise=91000),dict(offer,in_stock=False,price_paise=1),
+                          dict(offer,variant_id='navy-S',price_paise=2),dict(offer,url='https://amazon.in/dp/0123456789',price_paise=80000)])
+        def reply(body):
+            return api.httpx.Response(200,request=api.httpx.Request('POST','https://fixture.example'),json=body)
+        ai=reply({'response':'{"positives":[0,29],"concerns":[1]}'})
+        with patch.dict(api.os.environ,PRODUCT_RESEARCH_URL='https://fixture.example',REVIEW_MODEL='fixture'),patch.object(api.httpx,'post',side_effect=[reply(data),ai,ai]) as mock:
+            res=self.client.post('/research',json={'url':url+'?tag=remove'}).json()
+            self.assertEqual(mock.call_args_list[0].kwargs['json'],{'product_id':'Myntra/123'})
+            self.assertEqual([p['price_paise'] for p in res['offers']],[80000,90000])
+            self.assertEqual(res['highlights'],{'positives':['fits well'],'concerns':['shrinks']})
+            pasted=self.client.post('/research',json={'url':url,'reviews':['good','bad']}).json()
+            self.assertEqual(pasted['offers'],[])
+            self.assertEqual(pasted['highlights']['concerns'],['bad'])
+            self.assertEqual(mock.call_count,3)
+
+    def test_compare(self):
+        source=dict(self.row,brand='Acme',style_code='WW1',size='M')
+        offer=dict(source,url='https://amazon.in/dp/0123456789',in_stock=True)
+        other=dict(offer,url='https://www.flipkart.com/tee/p/itm333',style_code='ww2')
+        data=dict(product_id='Myntra/123',product=source)
+        with patch.dict(api.os.environ,PRODUCT_RESEARCH_URL='https://fixture.example',PRODUCT_SEARCH_URL='https://fixture.example'),patch.object(api.pool,'submit') as submit:
+            r=self.client.post('/compare',json={'url':source['url']})
+            self.assertEqual(r.status_code,202)
+            path='/compare/'+r.json()['id']
+            self.assertEqual(self.client.get(path).json()['status'],'pending')
+            self.assertEqual(TestClient(api.app).get(path).status_code,401)
+            with patch.object(api.httpx,'post',return_value=api.httpx.Response(200,request=api.httpx.Request('POST','https://fixture.example'),json=data)),patch.object(api,'provider',return_value=[other,offer,offer,dict(offer,visual=.4)]):
+                fn,*args=submit.call_args.args
+                fn(*args)
+            result=TestClient(api.app).get(path,headers={'Authorization':'Bearer '+r.json()['ticket']}).json()
+            self.assertEqual(result['status'],'ready')
+            self.assertEqual([x['store'] for x in result['same']],['Amazon'])
+            self.assertEqual([x['store'] for x in result['similar']],['Flipkart'])
+            for change in [dict(size='L'),dict(brand=''),dict(colour='green'),dict(style_code='')]:
+                self.assertFalse(api.group(source,[{**offer,**change}])['same'])
+
 if __name__=='__main__':unittest.main()

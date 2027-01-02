@@ -67,11 +67,60 @@ class MainActivity:Activity(){
   text(tile,title,18,true);if(subtitle.isNotBlank())text(tile,subtitle,13).setTextColor(muted)
  }
  private fun browseCategory(category:String,audience:String=""){shopCategory=category;shopAudience=audience;shopQuery="";show("Shopping")}
+ private fun askWearWise(){
+  val p=LinearLayout(this).apply{orientation=1;setPadding(dp(18),dp(10),dp(18),dp(12))}
+  text(p,"Compare prices or check reviews",19,true)
+  text(p,"Paste a full Amazon India, Myntra or Flipkart product link. Online features need your configured server.",14)
+  val link=field(p,"Product link")
+  fun valid():String?{
+   val raw=link.text.toString().trim()
+   if(MatchEngine.productKey(raw).isBlank()){link.error="Paste a full product page URL";return null}
+   return raw
+  }
+  btn(p,"I like this"){valid()?.let{LookSearch(this,db,profile).compare(it)}}
+  btn(p,"Price comparisons"){startActivity(Intent(this,ComparisonActivity::class.java).putExtra("profile",profile))}
+  text(p,"Check two prices offline",18,true)
+  text(p,"Enter prices for the same size and colour, including delivery.",14)
+  val first=field(p,"First price in ₹")
+  val second=field(p,"Second price in ₹")
+  val delta=text(p,"",15,true)
+  btn(p,"Compare entered prices"){
+   val values=listOf(first,second).map { runCatching{ MatchEngine.parsePricePaise(it.text.toString()) }.getOrDefault(-1L) }
+   delta.text=when{
+    values.any { it<=0 }->"Enter two positive prices"
+    values[0]==values[1]->"Both prices are equal"
+    else->(if(values[0]<values[1]) "First" else "Second")+" offer saves "+money(kotlin.math.abs(values[0]-values[1]))
+   }
+  }
+  text(p,"Review highlights",18,true)
+  text(p,"Paste one review per line or leave blank to request store reviews. Remove personal information.",14)
+  val reviews=field(p,"Reviews (optional)").apply{setSingleLine(false);minLines=2;maxLines=5}
+  btn(p,"Check reviews"){
+   val url=valid() ?: return@btn
+   val lines=reviews.text.toString().lines().filter { it.isNotBlank() }.take(40).map { it.take(500) }
+   LookSearch(this,db,profile).research(url,lines){data->
+    val h=data.optJSONObject("highlights")
+    val msg=buildString{
+     append("Reviews from "+data.getString("origin")+" · "+data.getInt("count")+"\n")
+     if(h==null)append("No AI highlights available. Check review access and the server model.")
+     else for(k in listOf("positives","concerns")){
+      append(if(k=="positives") "\nWhat people liked\n" else "\nConcerns\n")
+      val rows=h.getJSONArray(k)
+      if(rows.length()==0)append("No clear examples\n")
+      for(i in 0 until rows.length())append("• "+rows.getString(i)+"\n")
+     }
+    }
+    AlertDialog.Builder(this).setTitle("AI-selected excerpts").setMessage(msg).setPositiveButton("Close",null).show()
+   }
+  }
+  AlertDialog.Builder(this).setTitle("Ask WearWise").setView(ScrollView(this).apply{addView(p)}).setNegativeButton("Close",null).show()
+ }
  private fun home(){
   val hero=panel();hero.background=shape(green,22)
   text(hero,"Your style, your way",27,true).setTextColor(Color.WHITE)
   text(hero,"Build looks from your wardrobe or discover something new.",15).setTextColor(Color.rgb(225,238,230))
   btn(hero,"Add a clothing photo"){editing=null;photo=null;pendingPhotos.clear();show("Add")};(hero.getChildAt(hero.childCount-1) as Button).apply{background=shape(sand,12);setTextColor(ink)}
+  btn(body,"Ask WearWise"){askWearWise()}
   val r=horizontal(body)
   choiceTile(r,"Your wardrobe","${items().size} clothing items",soft){show("Wardrobe")}
   choiceTile(r,"AI Stylist","Find matching outfits",sand){show("Stylist")}
@@ -83,7 +132,7 @@ class MainActivity:Activity(){
   }
   val q=panel();text(q,"Shop the look",20,true);text(q,"Find pieces on Amazon, Flipkart and Myntra.",14)
   btn(q,"Shopping searches"){show("Shopping")};btn(q,"Saved shopping items"){show("Wishlist")}
-  text(body,"Photos stay on this device. Cloud sync is optional.",13).setTextColor(muted)
+  text(body,"Photos stay on this device unless you choose to share or upload them.",13).setTextColor(muted)
  }
  private fun stylist(){
   text(body,"AI Stylist",26,true);text(body,"Upload a complete outfit photo to find similar pieces, or style clothes you already own.",15)
@@ -569,6 +618,7 @@ class MainActivity:Activity(){
     text(card,row["title"].orEmpty(),20,true)
     text(card,if(row["price_paise"]=="-1")"Price not entered" else money(row["price_paise"]!!.toLong())+" · saved price",18,true)
     text(card,if(row["purchased"]=="1")"Marked purchased" else "Not marked purchased",13)
+    if(MatchEngine.productKey(row.getValue("url")).isNotBlank())btn(card,"I like this"){LookSearch(this,db,profile).compare(row.getValue("url"))}
     btn(card,"Open retailer"){val url=row["url"].orEmpty();if(MatchEngine.retailerForUrl(url).isNotBlank())try{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}catch(e:Exception){toast("Browser unavailable")}}
     btn(card,"Edit saved price"){
      val input=EditText(this).apply{hint="Price in rupees (optional)";inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL;if(row["price_paise"]!="-1")setText(java.math.BigDecimal.valueOf(row["price_paise"]!!.toLong(),2).toPlainString())}

@@ -17,7 +17,7 @@ import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
 /** Explicitly started, single-user photo search session. Credentials stay in memory. */
-class LookSearch(private val a:Activity, private val db:Db, private val profile:Long, private val photo:Bitmap) {
+class LookSearch(private val a:Activity, private val db:Db, private val profile:Long, private val photo:Bitmap?=null) {
     private var base=""
     private var token=""
     private var path=""
@@ -36,17 +36,44 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
     private fun message(s:String)=Toast.makeText(a,s,Toast.LENGTH_LONG).show()
     private fun alive()=!a.isFinishing && !a.isDestroyed
 
-    fun start(){
+    fun compare(url:String){
+        if(MatchEngine.productKey(url).isBlank()){message("Use a direct retailer product link");return}
+        fun submit(){
+            val payload=JSONObject().put("url",url).toString().toByteArray()
+            thread {
+                val result=runCatching {
+                    val job=call("/compare",payload)
+                    a.runOnUiThread {
+                        runCatching { ComparisonJob.schedule(a,base,job,profile) }
+                            .onSuccess { message("Comparing prices in the background") }
+                            .onFailure { message("Could not schedule comparison") }
+                    }
+                }
+                result.onFailure { e-> a.runOnUiThread { message(if(e is IllegalStateException) e.message.orEmpty() else "Could not start comparison") } }
+            }
+        }
+        if(base.isNotBlank() && token.isNotBlank()) submit()
+        else connect("Compare prices","Send the product link to your trusted WearWise server. Check results later in Ask WearWise.","Start comparison"){submit()}
+    }
+
+    fun research(url:String,reviews:List<String>,done:(JSONObject)->Unit){
+        connect("Product research","Send this link and any pasted reviews to your trusted server. With no pasted reviews, the server requests store data using the product ID.","Ask WearWise"){
+            val data=JSONObject().put("url",url).put("reviews",JSONArray(reviews))
+            request("Checking reviews and offers",{call("/research",data.toString().toByteArray())},done)
+        }
+    }
+
+    private fun connect(title:String,notice:String,button:String,ready:()->Unit){
         val prefs=a.getSharedPreferences("look_server",0)
         val p=panel()
-        p.label("Upload a compressed photo to your trusted WearWise server for detection. Search sends the selected crop and details to its shopping provider. The server keeps the photo in memory for up to 10 minutes.")
+        p.label(notice)
         val host=p.field("HTTPS server",prefs.getString("url","").orEmpty())
         val pass=p.field("Private access code").apply {
             inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             isSaveEnabled=false
         }
-        val setup=dialog("Photo search",p)
-        p.action("Upload and detect"){
+        val setup=dialog(title,p)
+        p.action(button){
             base=host.text.toString().trim().trimEnd('/')
             val u=runCatching { URL(base) }.getOrNull()
             token=pass.text.toString().trim()
@@ -54,6 +81,14 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
                 message("Enter your HTTPS server and access code")
             } else {
                 setup.dismiss()
+                ready()
+            }
+        }
+    }
+
+    fun start(){
+        val photo=photo ?: return
+        connect("Photo search","Upload a compressed photo to your trusted WearWise server for detection. Search sends the selected crop and details to its shopping provider. The server keeps the photo in memory for up to 10 minutes.","Upload and detect"){
                 request("Detecting garments",{
                     val scale=minOf(1.0,1500.0/maxOf(photo.width,photo.height))
                     val small=Bitmap.createScaledBitmap(photo,maxOf(1,(photo.width*scale).toInt()),maxOf(1,(photo.height*scale).toInt()),true)
@@ -64,10 +99,9 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
                     val id=response.getString("id")
                     require(id.matches(Regex("[A-Za-z0-9_-]+")))
                     path="/looks/"+id
-                    prefs.edit().putString("url",base).apply()
+                    a.getSharedPreferences("look_server",0).edit().putString("url",base).apply()
                     review(response.getJSONArray("items"))
                 }
-            }
         }
     }
 
@@ -106,6 +140,7 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
     }
 
     private fun review(items:JSONArray){
+        val photo=photo ?: return
         val p=panel()
         p.label("Check the type and colour before searching.")
         for(i in 0 until items.length()){
@@ -247,6 +282,7 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
         p.action("Buy on "+store+" · check size and stock"){
             runCatching { a.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url))) }.onFailure { message("Cannot open store") }
         }
+        p.action("I like this"){compare(url)}
         p.action("Save to wishlist"){
             val saved=db.rows("SELECT url FROM wishlist WHERE profile_id=?",profile.toString())
             if(saved.any { MatchEngine.productKey(it["url"])==row.getString("id") }) message("Already saved")
