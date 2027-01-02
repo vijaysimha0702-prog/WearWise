@@ -91,8 +91,10 @@ find("Sample Shoes",scroll=True);find("Marked purchased",scroll=True)
 print("PASS: wardrobe create, outfit matching and persistence, AI Stylist navigation, wishlist and purchase tracking")
 click("Shop")
 find("Shopping searches")
+find("Build a search",scroll=True)
 find("Use these filters",scroll=True)
 click("Use these filters")
+find("Choose a retailer",scroll=True)
 # The filter builds a local query; do not launch a retailer or purchase.
 click("Home")
 

@@ -6,6 +6,8 @@ public class MatchEngineTest {
   assert MatchEngine.score("Red","Red")==72;
   assert MatchEngine.contextScore("Olive","Beige","Office","Office","Winter","Winter")>MatchEngine.contextScore("Olive","Beige","Office","Party","Winter","Summer");
   assert MatchEngine.shoppingQuery("Women","Beige","Bottom","Office").equals("women beige office trousers");
+  assert MatchEngine.refinedShoppingQuery("Men","Any colour","Footwear","Any occasion","Campus","9").equals("men shoes Campus size 9");
+  assert MatchEngine.refinedShoppingQuery("Women","Blue","Top","Office","","").equals("women blue office top");
   assert MatchEngine.retailerForUrl("https://www.amazon.in/dp/example").equals("Amazon");
   assert MatchEngine.retailerForUrl("https://amazon.in.evil.test/dp/example").isEmpty();
   assert MatchEngine.retailerForUrl("https://www.amazon.in@evil.test/dp/example").isEmpty();

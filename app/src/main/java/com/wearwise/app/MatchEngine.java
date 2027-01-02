@@ -23,6 +23,11 @@ public final class MatchEngine {
   String event=occasion.equals("Any occasion")?"":occasion.toLowerCase(Locale.ROOT);
   return java.util.stream.Stream.of(group,color.toLowerCase(Locale.ROOT),event,garment).filter(v->!v.isEmpty()).collect(java.util.stream.Collectors.joining(" "));
  }
+ /** Build an editable retailer search phrase, not a claim of live filtering or stock. */
+ public static String refinedShoppingQuery(String audience,String color,String category,String occasion,String brand,String size){
+  String base=shoppingQuery(audience,color.equals("Any colour")?"":color,category,occasion);
+  return java.util.stream.Stream.of(base,brand.trim(),size.trim().isEmpty()?"":"size "+size.trim()).filter(v->!v.isBlank()).collect(java.util.stream.Collectors.joining(" "));
+ }
  public static String retailerForUrl(String raw){
   try{
    java.net.URI u=new java.net.URI(raw.trim());if(!"https".equalsIgnoreCase(u.getScheme())||u.getUserInfo()!=null||u.getHost()==null||(u.getPort()!=-1&&u.getPort()!=443))return "";

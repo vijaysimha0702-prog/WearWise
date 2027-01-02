@@ -20,6 +20,12 @@ class MainActivity:Activity(){
  private val green=Color.rgb(38,77,80); private val ink=Color.rgb(33,44,47);private val bg=Color.rgb(248,245,239)
  private var profile=1L
  private var screen="Home"
+ private var shopCategory="Top"
+ private var shopAudience=""
+ private var shopQuery=""
+ private val muted=Color.rgb(95,104,103)
+ private val soft=Color.rgb(229,237,230)
+ private val sand=Color.rgb(237,222,203)
  private var photo:Bitmap?=null
  private var editing:Map<String,String>?=null
  private val pendingPhotos=java.util.ArrayDeque<Uri>()
@@ -54,7 +60,31 @@ class MainActivity:Activity(){
   },LinearLayout.LayoutParams(0,dp(52),1f).apply{marginStart=dp(2);marginEnd=dp(2)})
   setContentView(root)
  }
- private fun home(){text(body,"Dress smart. Shop smarter.",26,true);text(body,"Match your own clothes before buying something new.",16);val p=panel();text(p,"Your wardrobe",20,true);text(p,items().size.toString()+" clothing items");btn(p,"Add a clothing photo"){editing=null;photo=null;pendingPhotos.clear();show("Add")};btn(p,"Find matching outfits"){show("Stylist")};btn(p,"Outfits"){show("Outfits")};val q=panel();text(q,"Shop the look",20,true);text(q,"Complete your outfit with missing pieces from Amazon, Flipkart and Myntra.");btn(q,"Shopping searches"){show("Shopping")};btn(q,"Saved shopping items"){show("Wishlist")};text(body,"Offline-first • Photos stay on this device. Cloud records sync only when approved.",13)}
+ private fun horizontal(p:LinearLayout)=LinearLayout(this).apply{orientation=0;p.addView(this,LinearLayout.LayoutParams(-1,-2))}
+ private fun choiceTile(row:LinearLayout,title:String,subtitle:String,tint:Int,action:()->Unit){
+  val tile=LinearLayout(this).apply{orientation=1;background=shape(tint,16);setPadding(dp(12),dp(14),dp(12),dp(14));minimumHeight=dp(76);isClickable=true;isFocusable=true;setOnClickListener{action()}}
+  row.addView(tile,LinearLayout.LayoutParams(0,-2,1f).apply{marginStart=dp(3);marginEnd=dp(3);bottomMargin=dp(6)})
+  text(tile,title,18,true);if(subtitle.isNotBlank())text(tile,subtitle,13).setTextColor(muted)
+ }
+ private fun browseCategory(category:String,audience:String=""){shopCategory=category;shopAudience=audience;shopQuery="";show("Shopping")}
+ private fun home(){
+  val hero=panel();hero.background=shape(green,22)
+  text(hero,"Your style, your way",27,true).setTextColor(Color.WHITE)
+  text(hero,"Build looks from your wardrobe or discover something new.",15).setTextColor(Color.rgb(225,238,230))
+  btn(hero,"Add a clothing photo"){editing=null;photo=null;pendingPhotos.clear();show("Add")};(hero.getChildAt(hero.childCount-1) as Button).apply{background=shape(sand,12);setTextColor(ink)}
+  val r=horizontal(body)
+  choiceTile(r,"Your wardrobe","${items().size} clothing items",soft){show("Wardrobe")}
+  choiceTile(r,"AI Stylist","Find matching outfits",sand){show("Stylist")}
+  btn(body,"Outfits"){show("Outfits")}
+  text(body,"Shop by category",22,true)
+  listOf(listOf("Top","Bottom"),listOf("Ethnic wear","Footwear"),listOf("Dress","Accessories")).forEach{pair->
+   val row=horizontal(body)
+   pair.forEachIndexed{i,c->choiceTile(row,when(c){"Top"->"Tops & shirts";"Bottom"->"Trousers & denim";else->c},"",if(i==0)sand else soft){browseCategory(c)}}
+  }
+  val q=panel();text(q,"Shop the look",20,true);text(q,"Find pieces on Amazon, Flipkart and Myntra.",14)
+  btn(q,"Shopping searches"){show("Shopping")};btn(q,"Saved shopping items"){show("Wishlist")}
+  text(body,"Photos stay on this device. Cloud sync is optional.",13).setTextColor(muted)
+ }
  private fun stylist(){
   text(body,"AI Stylist",26,true);text(body,"Upload a complete outfit photo to find similar pieces, or style clothes you already own.",15)
   val summary=panel();text(summary,"Your wardrobe",20,true)
@@ -313,10 +343,32 @@ class MainActivity:Activity(){
   }.show()
  }
  private fun openShop(retailer:String,query:String){val url=MatchEngine.searchUrl(retailer,query);try{db.insert("shopping","profile_id" to profile,"retailer" to retailer,"query" to query,"url" to url,"created" to System.currentTimeMillis());startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}catch(e:Exception){toast("Shopping app or browser unavailable")}}
- private fun shopping(){text(body,"Shopping searches",24,true);btn(body,"Open saved shopping items"){show("Wishlist")};val p=panel();val q=field(p,"Search matching clothes");
-  text(p,"Build a search",18,true);text(p,"Category");val category=pick(p,categories);text(p,"Colour");val shade=pick(p,MatchEngine.COLORS,"Beige");text(p,"Occasion");val occasion=pick(p,occasions)
-  btn(p,"Use these filters"){q.setText(MatchEngine.shoppingQuery(currentProfile()["audience"].orEmpty(),shade.selectedItem.toString(),category.selectedItem.toString(),occasion.selectedItem.toString()))}
-  text(p,"Budget preference: ₹"+currentProfile()["budget"]+". Verify prices, sizes and availability on the retailer.",14);retailers.forEach{r->btn(p,"Search $r"){if(q.text.isNotBlank())openShop(r,q.text.toString()) else toast("Enter clothing search")}};text(body,"Recent searches",18,true);db.rows("SELECT * FROM shopping WHERE profile_id=? ORDER BY created DESC LIMIT 20",profile.toString()).forEach{val row=panel();text(row,it["retailer"]+" · "+it["query"]);btn(row,"Search again"){openShop(it["retailer"]!!,it["query"]!!)}}}
+ private fun shopping(){
+  text(body,"Shopping searches",24,true)
+  val top=panel();val q=field(top,"Search matching clothes",shopQuery)
+  text(top,"Browse for",15,true)
+  val row=horizontal(top)
+  listOf("Men","Women","Child").forEach{group->choiceTile(row,if(group=="Child")"Kids" else group,"",if(shopAudience==group)sand else soft){shopAudience=group;shopQuery=q.text.toString();show("Shopping")}}
+  text(top,"Build a search",18,true)
+  text(top,"Category");val category=pick(top,categories,shopCategory)
+  text(top,"Colour");val shade=pick(top,listOf("Any colour")+MatchEngine.COLORS,"Any colour")
+  text(top,"Occasion");val occasion=pick(top,occasions)
+  val brand=field(top,"Brand (optional)")
+  val size=field(top,"Size (optional)",currentProfile()["size"].orEmpty())
+  btn(top,"Use these filters"){
+   shopCategory=category.selectedItem.toString()
+   q.setText(MatchEngine.refinedShoppingQuery(shopAudience.ifBlank{currentProfile()["audience"].orEmpty()},shade.selectedItem.toString(),shopCategory,occasion.selectedItem.toString(),brand.text.toString(),size.text.toString()))
+   shopQuery=q.text.toString()
+  }
+  text(top,"Budget preference: ₹"+currentProfile()["budget"]+" · Search terms only; verify prices and sizes on each store.",13).setTextColor(muted)
+  val stores=panel();text(stores,"Choose a retailer",20,true)
+  retailers.forEach{r->btn(stores,"Search $r"){val query=q.text.toString().trim();if(query.isNotBlank()){shopQuery=query;openShop(r,query)}else toast("Enter clothing search or use the filters")}}
+  btn(stores,"Open saved shopping items"){show("Wishlist")}
+  text(body,"Recent searches",18,true)
+  val recent=db.rows("SELECT * FROM shopping WHERE profile_id=? ORDER BY created DESC LIMIT 20",profile.toString())
+  if(recent.isEmpty())text(body,"Searches will appear here after you visit a retailer.",14).setTextColor(muted)
+  recent.distinctBy{it["retailer"] to it["query"]}.forEach{val card=panel();text(card,it["retailer"]+" · "+it["query"],15,true);btn(card,"Search again"){openShop(it["retailer"]!!,it["query"]!!)}}
+ }
  private fun wishlist(){
   text(body,"Saved shopping items",24,true);val p=panel();text(p,"Save a retailer product link",19,true)
   val title=field(p,"Item description");val link=field(p,"HTTPS product link from retailer");val price=field(p,"Price in rupees (optional)").apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL}
@@ -332,11 +384,47 @@ class MainActivity:Activity(){
   val total=unbought.sumOf{it["price_paise"]!!.toLong().coerceAtLeast(0)}
   val budget=currentProfile()["budget"]!!.toLong()*100
   val stat=panel();text(stat,"Shopping budget",20,true);text(stat,"Known saved prices: "+money(total)+" · Budget: "+money(budget));text(stat,if(total>budget)"Above your budget" else "Remaining based on known prices: "+money(budget-total),14);if(unbought.any{it["price_paise"]=="-1"})text(stat,"Some items have no entered price.",13)
-  for(row in rows){val card=panel();text(card,row["title"].orEmpty(),19,true);text(card,row["retailer"].orEmpty()+" · "+(if(row["price_paise"]=="-1")"Price not entered" else money(row["price_paise"]!!.toLong())+" (saved price)"),14);text(card,if(row["purchased"]=="1")"Marked purchased" else "Not marked purchased",13)
-   btn(card,"Open retailer"){val url=row["url"].orEmpty();if(MatchEngine.retailerForUrl(url).isNotBlank())try{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}catch(e:Exception){toast("Browser unavailable")}}
-   btn(card,if(row["purchased"]=="1")"Mark not purchased" else "Mark purchased"){db.update("wishlist",row["id"]!!.toLong(),"purchased" to if(row["purchased"]=="1")0 else 1);show("Wishlist")}
-   btn(card,"Remove saved item"){db.delete("wishlist",row["id"]!!.toLong());show("Wishlist")}
+  val filters=panel();text(filters,"Find saved items",18,true)
+  val search=field(filters,"Search saved items")
+  val store=pick(filters,listOf("All retailers")+retailers)
+  val status=pick(filters,listOf("All items","Still to buy","Purchased"))
+  val sort=pick(filters,listOf("Recently saved","Price: low to high","Price: high to low"))
+  val results=LinearLayout(this).apply{orientation=1};body.addView(results)
+  fun drawSaved(){
+   results.removeAllViews()
+   val filtered=rows.filter{row->
+    (store.selectedItem.toString()=="All retailers"||store.selectedItem.toString()==row["retailer"])&&
+    (status.selectedItem.toString()=="All items"||(status.selectedItem.toString()=="Purchased")== (row["purchased"]=="1"))&&
+    (row["title"].orEmpty()+" "+row["retailer"].orEmpty()).contains(search.text.toString().trim(),true)
+   }
+   val sorted=when(sort.selectedItem.toString()){
+    "Price: low to high"->filtered.sortedBy{it["price_paise"]?.toLongOrNull()?.takeIf{v->v>=0}?:Long.MAX_VALUE}
+    "Price: high to low"->filtered.sortedByDescending{it["price_paise"]?.toLongOrNull()?:-1L}
+    else->filtered
+   }
+   text(results,"${sorted.size} saved items",15,true)
+   if(sorted.isEmpty())text(results,"No saved items match these filters.",14).setTextColor(muted)
+   for(row in sorted){
+    val card=LinearLayout(this).apply{orientation=1;background=shape(Color.WHITE,16);setPadding(dp(14),dp(12),dp(14),dp(12))}
+    results.addView(card,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(10)})
+    text(card,row["retailer"].orEmpty(),13,true).setTextColor(green)
+    text(card,row["title"].orEmpty(),20,true)
+    text(card,if(row["price_paise"]=="-1")"Price not entered" else money(row["price_paise"]!!.toLong())+" · saved price",18,true)
+    text(card,if(row["purchased"]=="1")"Marked purchased" else "Not marked purchased",13)
+    btn(card,"Open retailer"){val url=row["url"].orEmpty();if(MatchEngine.retailerForUrl(url).isNotBlank())try{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}catch(e:Exception){toast("Browser unavailable")}}
+    btn(card,"Edit saved price"){
+     val input=EditText(this).apply{hint="Price in rupees (optional)";inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL;if(row["price_paise"]!="-1")setText(java.math.BigDecimal.valueOf(row["price_paise"]!!.toLong(),2).toPlainString())}
+     val dialog=AlertDialog.Builder(this).setTitle("Update saved price").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create()
+     dialog.setOnShowListener{dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{try{val value=MatchEngine.parsePricePaise(input.text.toString());db.update("wishlist",row["id"]!!.toLong(),"price_paise" to value);dialog.dismiss();show("Wishlist")}catch(e:Exception){input.error="Enter a valid price"}}};dialog.show()
+    }
+    btn(card,if(row["purchased"]=="1")"Mark not purchased" else "Mark purchased"){db.update("wishlist",row["id"]!!.toLong(),"purchased" to if(row["purchased"]=="1")0 else 1);show("Wishlist")}
+    btn(card,"Remove saved item"){AlertDialog.Builder(this).setTitle("Remove saved item?").setNegativeButton("Cancel",null).setPositiveButton("Remove"){_,_->db.delete("wishlist",row["id"]!!.toLong());show("Wishlist")}.show()}
+   }
   }
+  val listener=object:AdapterView.OnItemSelectedListener{override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){drawSaved()};override fun onNothingSelected(parent:AdapterView<*>?){}}
+  listOf(store,status,sort).forEach{it.onItemSelectedListener=listener}
+  search.addTextChangedListener(object:android.text.TextWatcher{override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){};override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){drawSaved()};override fun afterTextChanged(s:android.text.Editable?){} })
+  drawSaved()
  }
  private fun money(paise:Long)=java.text.NumberFormat.getCurrencyInstance(java.util.Locale("en","IN")).format(java.math.BigDecimal.valueOf(paise,2))
  private fun outfits(){text(body,"Saved outfits",24,true);val rows=db.rows("SELECT * FROM outfits WHERE profile_id=? ORDER BY created DESC",profile.toString());if(rows.isEmpty())text(body,"Match clothing and save your first outfit.");rows.forEach{o->val p=panel();text(p,o["name"].orEmpty(),20,true);text(p,o["description"].orEmpty());val count=db.rows("SELECT COUNT(*) AS n FROM wear_history WHERE outfit_id=?",o["id"]!!).first()["n"];text(p,"Worn $count times",13);btn(p,"Mark worn today"){db.insert("wear_history","outfit_id" to o["id"]!!.toLong(),"worn_at" to System.currentTimeMillis());show("Outfits")};btn(p,"Delete saved outfit"){db.delete("outfits",o["id"]!!.toLong());show("Outfits")}}}
