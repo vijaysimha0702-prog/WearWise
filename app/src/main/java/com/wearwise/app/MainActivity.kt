@@ -50,10 +50,10 @@ class MainActivity:Activity(){
   if(android.os.Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener{v,w->val b=w.getInsets(android.view.WindowInsets.Type.systemBars());v.setPadding(dp(18)+b.left,dp(12)+b.top,dp(18)+b.right,dp(10)+b.bottom);w}
   val header=LinearLayout(this).apply{orientation=1};root.addView(header);text(header,"WearWise",30,true);text(header,currentProfile()["name"].orEmpty()+" · Private wardrobe",14)
   val scroll=ScrollView(this);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));body=LinearLayout(this).apply{orientation=1;setPadding(0,dp(8),0,dp(8))};scroll.addView(body)
-  when(name){"Home"->home();"Wardrobe"->wardrobe();"Add"->add();"Outfits"->outfits();"Profile"->profiles();"Shopping"->shopping();"Wishlist"->wishlist();"Stylist"->stylist()}
+  when(name){"Home"->home();"Wardrobe"->wardrobe();"Add"->add();"Outfits"->outfits();"Profile"->profiles();"Shopping"->shopping();"History"->searchHistory();"Filters"->advancedShopping();"Wishlist"->wishlist();"Stylist"->stylist()}
   val nav=LinearLayout(this).apply{orientation=0};root.addView(nav);for(n in listOf("Home","Wardrobe","Stylist","Shopping","Profile"))nav.addView(TextView(this).apply{
    text=when(n){"Stylist"->"AI Stylist";"Shopping"->"Shop";else->n};gravity=17;textSize=12f
-   val active=n==name||(n=="Stylist"&&(name=="Match"||name=="Outfits"))||(n=="Shopping"&&name=="Wishlist")
+   val active=n==name||(n=="Stylist"&&(name=="Match"||name=="Outfits"))||(n=="Shopping"&&name in listOf("Wishlist","History","Filters"))
    setTextColor(if(active)Color.WHITE else ink);setTypeface(null,if(active)Typeface.BOLD else Typeface.NORMAL)
    if(active)background=shape(green,14)
    setOnClickListener{pendingPhotos.clear();photo=null;editing=null;show(n)}
@@ -66,7 +66,7 @@ class MainActivity:Activity(){
   row.addView(tile,LinearLayout.LayoutParams(0,-2,1f).apply{marginStart=dp(3);marginEnd=dp(3);bottomMargin=dp(6)})
   text(tile,title,18,true);if(subtitle.isNotBlank())text(tile,subtitle,13).setTextColor(muted)
  }
- private fun browseCategory(category:String,audience:String=""){shopCategory=category;shopAudience=audience;shopQuery="";show("Shopping")}
+ private fun browseCategory(category:String,audience:String=""){shopCategory=category;shopAudience=audience;shopQuery=category;show("Shopping")}
  private fun askWearWise(){
   val p=LinearLayout(this).apply{orientation=1;setPadding(dp(18),dp(10),dp(18),dp(12))}
   text(p,"Compare prices or check reviews",19,true)
@@ -120,7 +120,7 @@ class MainActivity:Activity(){
   text(hero,"Your style, your way",27,true).setTextColor(Color.WHITE)
   text(hero,"Build looks from your wardrobe or discover something new.",15).setTextColor(Color.rgb(225,238,230))
   btn(hero,"Add a clothing photo"){editing=null;photo=null;pendingPhotos.clear();show("Add")};(hero.getChildAt(hero.childCount-1) as Button).apply{background=shape(sand,12);setTextColor(ink)}
-  btn(body,"Style finder"){LookSearch(this,db,profile).shop()}
+  btn(body,"Style finder"){show("Shopping")}
   btn(body,"Ask WearWise"){askWearWise()}
   val r=horizontal(body)
   choiceTile(r,"Your wardrobe","${items().size} clothing items",soft){show("Wardrobe")}
@@ -132,7 +132,7 @@ class MainActivity:Activity(){
    pair.forEachIndexed{i,c->choiceTile(row,when(c){"Top"->"Tops & shirts";"Bottom"->"Trousers & denim";else->c},"",if(i==0)sand else soft){browseCategory(c)}}
   }
   val q=panel();text(q,"Shop the look",20,true);text(q,"Find pieces on Amazon, Flipkart and Myntra.",14)
-  btn(q,"Shopping searches"){show("Shopping")};btn(q,"Saved shopping items"){show("Wishlist")}
+  btn(q,"Browse products"){show("Shopping")};btn(q,"Saved shopping items"){show("Wishlist")}
   text(body,"Photos stay on this device unless you choose to share or upload them.",13).setTextColor(muted)
  }
  private fun stylist(){
@@ -598,11 +598,32 @@ class MainActivity:Activity(){
  }
  private fun openShop(retailer:String,query:String){val url=MatchEngine.searchUrl(retailer,query);try{db.insert("shopping","profile_id" to profile,"retailer" to retailer,"query" to query,"url" to url,"created" to System.currentTimeMillis());startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}catch(e:Exception){toast("Shopping app or browser unavailable")}}
  private fun shopping(){
+  val title=horizontal(body)
+  val heading=text(title,"Shop",26,true)
+  heading.layoutParams=LinearLayout.LayoutParams(0,-2,1f)
+  text(title,"History",15,true).apply{
+   setTextColor(green);gravity=17;minimumHeight=dp(46);minimumWidth=dp(82)
+   setOnClickListener{show("History")}
+  }
+  val finder=LookSearch(this,db,profile)
+  val initial=shopQuery
+  shopQuery=""
+  finder.storefront(body,initial,{
+   editing=null;photo=null;pendingPhotos.clear();show("Add")
+  },{show("Wishlist")})
+  val row=horizontal(body)
+  choiceTile(row,"Compare","Prices & reviews",soft){askWearWise()}
+  choiceTile(row,"Results","Comparisons",sand){startActivity(Intent(this,ComparisonActivity::class.java).putExtra("profile",profile))}
+  val more=panel()
+  text(more,"More ways to shop",18,true)
+  btn(more,"Advanced filters & retailer links"){show("Filters")}
+ }
+ private fun advancedShopping(){
   text(body,"Shopping searches",24,true)
   val top=panel();val q=field(top,"Search matching clothes",shopQuery)
   text(top,"Browse for",15,true)
   val row=horizontal(top)
-  listOf("Men","Women","Child").forEach{group->choiceTile(row,if(group=="Child")"Kids" else group,"",if(shopAudience==group)sand else soft){shopAudience=group;shopQuery=q.text.toString();show("Shopping")}}
+  listOf("Men","Women","Child").forEach{group->choiceTile(row,if(group=="Child")"Kids" else group,"",if(shopAudience==group)sand else soft){shopAudience=group;shopQuery=q.text.toString();show("Filters")}}
   text(top,"Build a search",18,true)
   text(top,"Category");val category=pick(top,categories,shopCategory)
   text(top,"Colour");val shade=pick(top,listOf("Any colour")+MatchEngine.COLORS,"Any colour")
@@ -618,6 +639,9 @@ class MainActivity:Activity(){
   val stores=panel();text(stores,"Choose a retailer",20,true)
   retailers.forEach{r->btn(stores,"Search $r"){val query=q.text.toString().trim();if(query.isNotBlank()){shopQuery=query;openShop(r,query)}else toast("Enter clothing search or use the filters")}}
   btn(stores,"Open saved shopping items"){show("Wishlist")}
+ }
+ private fun searchHistory(){
+  btn(body,"Back to Shop"){show("Shopping")}
   text(body,"Recent searches",18,true)
   val recent=db.rows("SELECT * FROM shopping WHERE profile_id=? ORDER BY created DESC LIMIT 20",profile.toString())
   if(recent.isEmpty())text(body,"Searches will appear here after you visit a retailer.",14).setTextColor(muted)
@@ -700,7 +724,7 @@ class MainActivity:Activity(){
   }
   if(profile!=1L)btn(body,"Delete this family profile"){AlertDialog.Builder(this).setTitle("Delete this profile and its data?").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->val photos=items().mapNotNull{it["photo"]};db.delete("profiles",profile);photos.filter{it.isNotBlank()}.forEach{File(it).delete()};profile=1;getPreferences(0).edit().putLong("profile",1).apply();show("Profile")}.show()}
  }
- @Deprecated("Legacy back") override fun onBackPressed(){if(screen=="Home")super.onBackPressed() else show("Home")}
+ @Deprecated("Legacy back") override fun onBackPressed(){when(screen){"Home"->super.onBackPressed();"History","Filters"->show("Shopping");else->show("Home")}}
  override fun onDestroy(){db.close();super.onDestroy()}
 }
 

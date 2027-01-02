@@ -259,7 +259,7 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
             setTextColor(if(active) 0xffffffff.toInt() else 0xff173854.toInt())
             background=android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius=dp(20).toFloat()
-                setColor(if(active) 0xff154e78.toInt() else 0xffe5f1fa.toInt())
+                setColor(if(active) 0xff264d50.toInt() else 0xffe0eee9.toInt())
             }
             setPadding(dp(14),0,dp(14),0)
             minWidth=dp(42); minimumWidth=dp(42)
@@ -272,34 +272,140 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
         return key.isNotBlank() && key==row.optString("id")
     }
     private fun savedRows():List<JSONObject>{
-        val saved=db.rows("SELECT w.title,w.url,w.price_paise,w.retailer,p.thumbnail FROM wishlist w LEFT JOIN product_photos p ON p.id=w.id WHERE w.profile_id=? ORDER BY w.created DESC LIMIT 30",profile.toString())
+        val saved=db.rows("SELECT w.id,w.title,w.url,w.price_paise,w.retailer,p.category FROM wishlist w LEFT JOIN product_photos p ON p.id=w.id WHERE w.profile_id=? ORDER BY w.created DESC",profile.toString())
         return saved.map { r->
             val name=r.getValue("title")
             val kind=name.lowercase().split(" ").lastOrNull { category(it).isNotBlank() }.orEmpty()
             JSONObject().put("name",name).put("url",r["url"]).put("id",MatchEngine.productKey(r["url"]))
                 .put("type",kind).put("store",r["retailer"]).put("price_paise",r["price_paise"]?.toLongOrNull() ?: -1L)
-                .put("thumbnail",r["thumbnail"]).put("saved",true)
+                .put("category",r["category"]).put("savedId",r["id"]).put("saved",true)
         }.filter { valid(it) }
     }
-    fun shop(){
-        val p=panel()
-        p.label("Find a style")
-        val kind=p.field("Garment type, e.g. shirt")
-        val colour=p.field("Colour (optional)")
-        val output=panel()
-        p.action("Search stores"){
-            val t=kind.text.toString().trim()
-            if(t.isBlank()) message("Enter a garment type")
-            else catalog(output,t,colour.text.toString().trim(),"")
-        }
-        p.addView(output)
+    fun storefront(parent:LinearLayout,initial:String,photoSearch:()->Unit,wishlist:()->Unit){
         val local=savedRows()
-        p.label("From your wishlist")
-        if(local.isEmpty()) p.label("Save a direct product link to browse it here.")
-        else carousel(p,local)
-        dialog("Style finder",p)
+        val filters=linkedMapOf("All" to "", "Tops" to "Top", "Bottoms" to "Bottom",
+            "Dresses" to "Dress","Footwear" to "Footwear","Ethnic" to "Ethnic wear",
+            "Accessories" to "Accessories","Outerwear" to "Outerwear")
+        val examples=mapOf("Top" to "shirt","Bottom" to "trousers","Footwear" to "shoes",
+            "Dress" to "dress","Ethnic wear" to "kurta","Accessories" to "watch","Outerwear" to "jacket")
+        var selected=if(initial in filters.values) initial else ""
+        fun surface(color:Int)=android.graphics.drawable.GradientDrawable().apply {
+            setColor(color);cornerRadius=dp(18).toFloat()
+        }
+        val search=panel().apply {
+            background=surface(0xffffffff.toInt())
+            setPadding(dp(12),dp(10),dp(12),dp(10))
+        }
+        parent.addView(search)
+        val query=search.field("Search products, e.g. navy shirt").apply {
+            imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            setTextSize(16f)
+        }
+        val actions=LinearLayout(a)
+        search.addView(actions)
+        val categories=strip(parent)
+        val output=LinearLayout(a).apply { orientation=1 }
+        parent.addView(output)
+        val section=LinearLayout(a).apply { gravity=android.view.Gravity.CENTER_VERTICAL }
+        parent.addView(section)
+        section.addView(TextView(a).apply {
+            text="From your wishlist";textSize=18f;setTypeface(null,android.graphics.Typeface.BOLD)
+        },LinearLayout.LayoutParams(0,-2,1f))
+        chip(section,"View all",false,wishlist)
+        val saved=LinearLayout(a).apply { orientation=1 }
+        parent.addView(saved)
+        fun refresh(){
+            output.tag=null
+            output.removeAllViews()
+            saved.removeAllViews()
+            val words=query.text.toString().trim().lowercase().split(Regex("\\s+"))
+            val matches=local.filter { row->
+                val kind=row.optString("type")
+                val searchable=(row.optString("name")+" "+row.optString("store")+" "+kind).lowercase()
+                (selected.isEmpty() || category(kind)==selected || row.optString("category")==selected) &&
+                    words.all { it in searchable }
+            }
+            if(matches.isEmpty()){
+                saved.background=surface(0xffe0eee9.toInt())
+                saved.setPadding(dp(16),dp(16),dp(16),dp(16))
+                saved.label(if(local.isEmpty()) "Save a product link or link a garment photo to see it here." else "No saved items match these filters.")
+                if(local.isEmpty())chip(saved,"Add product link",true,wishlist)
+            }else{
+                saved.background=null
+                saved.setPadding(0,0,0,dp(8))
+                grid(saved,matches)
+            }
+        }
+        fun select(value:String){
+            selected=value
+            categories.removeAllViews()
+            filters.forEach { (title,key)->chip(categories,title,key==selected){select(key)} }
+            refresh()
+        }
+        select(selected)
+        query.addTextChangedListener(object:android.text.TextWatcher{
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){refresh()}
+            override fun afterTextChanged(s:android.text.Editable?){}
+        })
+        fun searchOnline(){
+            val term=query.text.toString().trim()
+            val kind=examples[selected].orEmpty()
+            if(term.isEmpty() && kind.isEmpty()){query.error="Enter clothing or choose a category";return}
+            val phrase=if(kind.isEmpty() || term.contains(kind,true)) term else (term+" "+kind).trim()
+            val first=phrase.substringBefore(' ')
+            val colour=MatchEngine.COLORS.firstOrNull{ it.equals(first,true) && phrase.contains(' ') }.orEmpty()
+            catalog(output,if(colour.isEmpty()) phrase else phrase.substringAfter(' '),colour,"",true)
+        }
+        query.setOnEditorActionListener { _,id,_->
+            if(id==android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH){searchOnline();true}else false
+        }
+        chip(actions,"Search stores",true){searchOnline()}
+        chip(actions,"By photo",false,photoSearch)
+        for(i in 0 until actions.childCount)actions.getChildAt(i).layoutParams=LinearLayout.LayoutParams(0,dp(44),1f).apply { marginEnd=dp(4) }
     }
-    private fun catalog(target:LinearLayout,t:String,c:String,anchor:String){
+
+    private fun grid(parent:LinearLayout,rows:List<JSONObject>){
+        var index=0
+        fun page(){
+            val end=minOf(index+6,rows.size)
+            while(index<end){
+                val line=LinearLayout(a)
+                parent.addView(line)
+                repeat(2){
+                    val tile=LinearLayout(a).apply {
+                        orientation=1
+                        setPadding(dp(8),dp(8),dp(8),dp(8))
+                        layoutParams=LinearLayout.LayoutParams(0,-2,1f).apply{setMargins(dp(3),dp(4),dp(3),dp(6))}
+                    }
+                    line.addView(tile)
+                    if(index<end){
+                        val row=rows[index++]
+                        tile.background=android.graphics.drawable.GradientDrawable().apply {
+                            setColor(0xffffffff.toInt());cornerRadius=dp(14).toFloat()
+                        }
+                        tile.setOnClickListener { detail(row,rows) }
+                        preview(tile,row,132)
+                        tile.addView(TextView(a).apply { text=row.optString("store");textSize=12f;setTextColor(0xff39615f.toInt()) })
+                        tile.addView(TextView(a).apply {
+                            text=row.optString("name"); textSize=15f;minLines=2;maxLines=2
+                            ellipsize=android.text.TextUtils.TruncateAt.END;setTypeface(null,android.graphics.Typeface.BOLD)
+                        })
+                        tile.label(price(row))
+                        if(row.optBoolean("keyword"))tile.label("Keyword result")
+                        chip(tile,"View details",true){detail(row,rows)}
+                    }
+                }
+            }
+            if(index<rows.size){
+                val more=Button(a).apply{text="Show more";isAllCaps=false}
+                parent.addView(more)
+                more.setOnClickListener{parent.removeView(more);page()}
+            }
+        }
+        page()
+    }
+    private fun catalog(target:LinearLayout,t:String,c:String,anchor:String,full:Boolean=false){
         fun fetch(){
             val data=JSONObject().put("type",t).put("colour",c).put("anchor",anchor)
             val marker=Any()
@@ -318,7 +424,7 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
                             val failed=obj.optJSONArray("unavailable")
                             if(failed!=null && failed.length()>0) target.label("Unavailable · "+failed.join(", "))
                             if(rows.isEmpty()) target.label("No matches for this search")
-                            else carousel(target,rows)
+                            else if(full) grid(target,rows) else carousel(target,rows)
                         }.onFailure { e-> target.label(if(e is IllegalStateException) e.message.orEmpty() else "Store search failed. Check your connection.") }
                     }
                 }
@@ -433,8 +539,17 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
         preview.setBackgroundColor(0xffedf4fa.toInt())
         p.addView(preview,-1,dp(height))
         if(row.optString("image").isBlank()){
-            val encoded=row.optString("thumbnail")
-            if(encoded.isBlank()) preview.setImageResource(android.R.drawable.ic_menu_gallery)
+            val encoded=db.rows("SELECT thumbnail FROM product_photos WHERE id=?",row.optString("savedId")).firstOrNull()?.get("thumbnail").orEmpty()
+            if(encoded.isBlank()){
+                p.removeView(preview)
+                p.addView(TextView(a).apply{
+                    gravity=android.view.Gravity.CENTER
+                    text=row.optString("store")+"\nSaved link"
+                    textSize=15f
+                    setTextColor(0xff25524e.toInt())
+                    setBackgroundColor(0xffe4efeb.toInt())
+                },-1,dp(height))
+            }
             else runCatching {
                 val bytes=android.util.Base64.decode(encoded,2)
                 preview.setImageBitmap(BitmapFactory.decodeByteArray(bytes,0,bytes.size))
