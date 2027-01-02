@@ -39,5 +39,37 @@ public final class MatchEngine {
    return new java.math.BigDecimal(text.trim()).movePointRight(2).longValueExact();
   }catch(ArithmeticException e){throw new IllegalArgumentException("Enter a valid price");}
  }
+ /** Conservative mapping of general-purpose image labels to wardrobe categories.
+  * Unrecognized or generic labels deliberately produce no category. */
+ public static String categoryForLabel(String label){
+  if(label==null)return "";
+  return switch(label.trim().toLowerCase(Locale.ROOT)){
+   case "shirt","t-shirt","tshirt","blouse","sweater","jersey","top"->"Top";
+   case "jeans","shorts","trousers","pants","skirt","tights"->"Bottom";
+   case "dress","gown"->"Dress";
+   case "sari","saree","kimono","kurta"->"Ethnic wear";
+   case "jacket","coat","blazer","cardigan"->"Outerwear";
+   case "shoe","shoes","footwear","sandal","boot","sneakers"->"Footwear";
+   case "hat","handbag","bag","sunglasses","necklace","bracelet","tie","watch","belt","scarf"->"Accessories";
+   default->"";
+  };
+ }
+ /** Overall pairwise colour harmony, not a probability or AI accuracy score. */
+ public static int outfitHarmony(List<String> colors){
+  if(colors.size()<2)return 0;
+  int sum=0,pairs=0;
+  for(int i=0;i<colors.size();i++)for(int j=i+1;j<colors.size();j++){
+   sum+=score(colors.get(i),colors.get(j));pairs++;
+  }
+  return Math.round((float)sum/pairs);
+ }
+ /** A preference bonus for owned pieces, without confusing a size string with fit. */
+ public static int preferenceBonus(String color,String brand,String favoriteColors,String favoriteBrands){
+  int bonus=0;
+  if(!color.isBlank()&&Arrays.stream(favoriteColors.split("[,;/]")).anyMatch(c->c.trim().equalsIgnoreCase(color)))bonus+=6;
+  if(!brand.isBlank()&&Arrays.stream(favoriteBrands.split("[,;/]")).anyMatch(b->b.trim().equalsIgnoreCase(brand)))bonus+=5;
+  return bonus;
+ }
  private MatchEngine(){}
 }
+

@@ -30,4 +30,7 @@ dependencies {
  implementation("com.google.firebase:firebase-auth")
  implementation("com.google.firebase:firebase-firestore")
  implementation("androidx.core:core:1.13.1")
+ // Bundled, offline general-purpose image model; no paid inference API.
+ implementation("com.google.mlkit:image-labeling:17.0.9")
 }
+

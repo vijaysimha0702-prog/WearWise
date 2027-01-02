@@ -18,6 +18,17 @@ public class MatchEngineTest {
   assert MatchEngine.searchUrl("Flipkart","a&b").endsWith("a%26b");
   assert MatchEngine.searchUrl("Myntra","white shoes").endsWith("white-shoes");
   try{MatchEngine.searchUrl("Unknown","x");throw new AssertionError();}catch(IllegalArgumentException expected){}
-  System.out.println("PASS: colour matching, garment categories and safe retailer search URLs");
+  assert MatchEngine.categoryForLabel("Jacket").equals("Outerwear");
+  assert MatchEngine.categoryForLabel(" Sari ").equals("Ethnic wear");
+  assert MatchEngine.categoryForLabel("Shoe").equals("Footwear");
+  assert MatchEngine.categoryForLabel("Person").isEmpty();
+  assert MatchEngine.categoryForLabel(null).isEmpty();
+  assert MatchEngine.outfitHarmony(java.util.List.of("Olive"))==0;
+  assert MatchEngine.outfitHarmony(java.util.List.of("Olive","Beige"))==95;
+  assert MatchEngine.outfitHarmony(java.util.List.of("Navy","Beige","White"))>=80;
+  assert MatchEngine.preferenceBonus("Navy","Roadster","blue, navy","Roadster;Other")==11;
+  assert MatchEngine.preferenceBonus("Navy","", "red","")==0;
+  System.out.println("PASS: colour matching, garment label mapping, outfit harmony, preference ranking and safe retailer search URLs");
  }
 }
+
