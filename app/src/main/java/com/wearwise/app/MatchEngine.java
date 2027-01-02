@@ -126,6 +126,26 @@ public final class MatchEngine {
   }
   return result;
  }
+ public static long photoDistance(byte[] a,byte[] b){
+  if(a.length!=192||b.length!=192)return Long.MAX_VALUE;
+  long sum=0;
+  for(int i=0;i<a.length;i++){int diff=(a[i]&255)-(b[i]&255);sum+=diff*diff;}
+  return sum;
+ }
+ public static String productKey(String raw){
+  String store=retailerForUrl(raw);
+  if(store.isEmpty())return "";
+  java.net.URI u=java.net.URI.create(raw.trim());
+  String path=u.getPath();
+  if(path==null||path.length()<2)return "";
+  String pattern=switch(store){
+   case "Amazon"->"(?i)/(?:dp|gp/product)/([a-z0-9]{10})(?:/|$)";
+   case "Myntra"->"/([0-9]+)/buy/?$";
+   default->"/p/([a-zA-Z0-9_-]+)(?:/|$)";
+  };
+  var matcher=java.util.regex.Pattern.compile(pattern).matcher(path);
+  return matcher.find()?store+"/"+matcher.group(1).toLowerCase(Locale.ROOT):"";
+ }
  private MatchEngine(){}
 }
 

@@ -1,13 +1,13 @@
 import sqlite3, pathlib, re, tempfile
 source=(pathlib.Path(__file__).parents[1]/'app/src/main/java/com/wearwise/app/Db.kt').read_text()
 statements=re.findall(r'db\.execSQL\("([^"]+)"\)',source)
-assert len(statements)==18, statements
+assert len(statements)==19, statements
 with tempfile.TemporaryDirectory() as directory:
  path=pathlib.Path(directory)/'test.db'
  db=sqlite3.connect(path);db.execute('PRAGMA foreign_keys=ON')
  for statement in statements[:7]:db.execute(statement)
  db.execute("INSERT INTO garments(id,profile_id,name,category,color,pattern,created) VALUES(99,1,'Legacy item','Top','Green','Solid',1)")
- for statement in statements[7:]:db.execute(statement)
+ for statement in statements[7:18]:db.execute(statement)
  assert db.execute("SELECT name,season,occasion FROM garments WHERE id=99").fetchone()==("Legacy item","All seasons","Any occasion")
  db.execute("DELETE FROM garments WHERE id=99")
  db.execute("INSERT INTO profiles(id,name,audience) VALUES(2,'Family','Child')")
@@ -23,6 +23,9 @@ with tempfile.TemporaryDirectory() as directory:
  db.execute("INSERT INTO wear_history(outfit_id,worn_at) VALUES(1,1)")
  db.execute("INSERT INTO wishlist(profile_id,title,retailer,url,price_paise,created) VALUES(1,'Shoes','Amazon','https://www.amazon.in/dp/example',12345,1)")
  db.execute("INSERT INTO shopping(profile_id,retailer,query,url,created) VALUES(1,'Amazon','beige trousers','https://www.amazon.in/s?k=beige+trousers',1)")
+ db.execute(statements[18])
+ db.execute("INSERT INTO product_photos VALUES(1,'sample','Footwear','rgb','image')")
+ assert db.execute("SELECT count(*) FROM wishlist w JOIN product_photos p ON p.id=w.id WHERE profile_id=2").fetchone()[0]==0
  db.commit();db.close()
  db=sqlite3.connect(path);db.execute('PRAGMA foreign_keys=ON')
  assert db.execute("SELECT COUNT(*) FROM garments WHERE profile_id=1").fetchone()[0]==3
@@ -35,7 +38,7 @@ with tempfile.TemporaryDirectory() as directory:
  db.execute("DELETE FROM garments WHERE id=1")
  assert db.execute("SELECT anchor_id FROM outfits WHERE id=1").fetchone()[0] is None
  db.execute("DELETE FROM profiles WHERE id=1")
- for table in ['outfits','wear_history','shopping','wishlist']:
+ for table in ['outfits','wear_history','shopping','wishlist','product_photos']:
   assert db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]==0
  assert db.execute("SELECT COUNT(*) FROM garments").fetchone()[0]==1
  db.close()

@@ -175,6 +175,8 @@ class MainActivity:Activity(){
       draw()
      }
     }
+    val matches=LinearLayout(this).apply{orientation=1};result.addView(matches)
+    productResults(matches,source.bitmap,category,active in reviewed,"$shade $garment")
     if(active !in reviewed){
      text(result,"Which garment should I style?",17,true)
      categories.chunked(2).forEach{pair->
@@ -276,6 +278,84 @@ class MainActivity:Activity(){
     if(g==null)db.insert("garments",*values,"profile_id" to profile,"created" to System.currentTimeMillis()) else db.update("garments",g["id"]!!.toLong(),*values)
     if(newFile!=null)g?.get("photo")?.takeIf{it.isNotBlank()}?.let{File(it).delete()};editing=null;photo=null;if(pendingPhotos.isNotEmpty())nextPhoto() else show("Wardrobe")
    }catch(e:Exception){newFile?.delete();toast("Unable to save clothing")}
+  }
+ }
+ private fun photoKey(b:Bitmap):String{
+  val digest=MessageDigest.getInstance("SHA-256")
+  digest.update(java.nio.ByteBuffer.allocate(8).putInt(b.width).putInt(b.height).array())
+  val pixels=IntArray(b.width)
+  val buffer=java.nio.ByteBuffer.allocate(b.width*4)
+  for(y in 0 until b.height){
+   b.getPixels(pixels,0,b.width,0,y,b.width,1)
+   buffer.clear();buffer.asIntBuffer().put(pixels);digest.update(buffer.array())
+  }
+  return android.util.Base64.encodeToString(digest.digest(),2)
+ }
+ private fun features(b:Bitmap):ByteArray{
+  val scaled=Bitmap.createScaledBitmap(b,8,8,true)
+  return ByteArray(192){i->val rgb=scaled.getPixel(i/3%8,i/24);(rgb shr (16-i%3*8)).toByte()}
+ }
+ private fun productResults(parent:LinearLayout,b:Bitmap,kind:String,confirmed:Boolean,title:String){
+  val key=photoKey(b)
+  val rows=db.rows("SELECT w.id,w.title,w.url,w.retailer,w.price_paise,p.fingerprint,p.category,p.features FROM wishlist w JOIN product_photos p ON p.id=w.id WHERE w.profile_id=? ORDER BY w.created DESC",profile.toString()).filter{MatchEngine.productKey(it.getValue("url")).isNotEmpty()}
+  val same=rows.filter{it["fingerprint"]==key}.distinctBy{MatchEngine.productKey(it.getValue("url"))}
+  text(parent,"Saved product matches",19,true)
+  fun product(row:Map<String,String>){
+   val card=LinearLayout(this).apply{orientation=1;background=shape(soft,14);setPadding(dp(12),dp(10),dp(12),dp(10))}
+   parent.addView(card)
+   val encoded=db.rows("SELECT thumbnail FROM product_photos WHERE id=?",row.getValue("id")).firstOrNull()?.get("thumbnail")
+   if(encoded!=null){
+    val bytes=android.util.Base64.decode(encoded,2)
+    BitmapFactory.decodeByteArray(bytes,0,bytes.size)?.let{bmp->card.addView(ImageView(this).apply{setImageBitmap(bmp);scaleType=ImageView.ScaleType.FIT_CENTER},LinearLayout.LayoutParams(-1,dp(142)))}
+   }
+   text(card,row.getValue("title"),17,true)
+   val price=row.getValue("price_paise").toLong()
+   text(card,row.getValue("retailer")+(if(price>=0)" · Saved price "+money(price) else ""),14)
+   val url=row.getValue("url")
+   text(card,url,12).apply{setTextIsSelectable(true)}
+   btn(card,"Open product"){try{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}catch(e:Exception){toast("Could not open this link")}}
+  }
+  if(same.isEmpty())text(parent,"No identical photo in your saved links.",14)
+  else{text(parent,"Same photo · check the seller and variant",14);same.forEach{product(it)}}
+  if(!confirmed)return
+  val sample=features(b)
+  val seen=same.map{MatchEngine.productKey(it.getValue("url"))}.toMutableSet()
+  val photos=mutableSetOf(key)
+  val others=rows.filter{it["category"]==kind&&it["fingerprint"]!=key}
+   .sortedBy{MatchEngine.photoDistance(sample,android.util.Base64.decode(it.getValue("features"),2))}
+   .distinctBy{MatchEngine.productKey(it.getValue("url"))}
+   .filter{seen.add(MatchEngine.productKey(it.getValue("url")))&&photos.add(it.getValue("fingerprint"))}
+  val extra=LinearLayout(this).apply{orientation=1};parent.addView(extra)
+  var index=0
+  btn(parent,"Show similar saved products"){
+   extra.removeAllViews()
+   if(index>=others.size)text(extra,"No more unique saved products in this category.",14)
+   else{text(extra,"Similar by category and colour layout",13);product(others[index++])}
+  }
+  btn(parent,"Link this photo to a product"){
+   val form=LinearLayout(this).apply{orientation=1;setPadding(dp(18),0,dp(18),0)}
+   val name=field(form,"Product name",title)
+   val link=field(form,"Full product URL")
+   val dialog=AlertDialog.Builder(this).setTitle("Save product photo").setMessage("Paste a Myntra, Amazon India or Flipkart product page. The photo stays on this phone. The link follows your wishlist sync settings.").setView(form).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create()
+   dialog.setOnShowListener{dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+    val url=link.text.toString().trim()
+    if(MatchEngine.productKey(url).isBlank()||name.text.isBlank())link.error="Enter a name and a full product page link"
+    else try{
+     val size=min(1.0,320.0/max(b.width,b.height))
+     val thumb=Bitmap.createScaledBitmap(b,max(1,(size*b.width).roundToInt()),max(1,(size*b.height).roundToInt()),true)
+     val out=java.io.ByteArrayOutputStream();check(thumb.compress(Bitmap.CompressFormat.JPEG,88,out))
+     val sql=db.writableDatabase
+     sql.beginTransaction()
+     try{
+      val existing=db.rows("SELECT id,url FROM wishlist WHERE profile_id=?",profile.toString()).firstOrNull{MatchEngine.productKey(it.getValue("url"))==MatchEngine.productKey(url)}
+      val id=existing?.getValue("id")?.toLong()?:db.insert("wishlist","profile_id" to profile,"title" to name.text.toString().trim(),"retailer" to MatchEngine.retailerForUrl(url),"url" to url,"created" to System.currentTimeMillis())
+      db.insert("product_photos","id" to id,"category" to kind,"fingerprint" to key,"features" to android.util.Base64.encodeToString(sample,2),"thumbnail" to android.util.Base64.encodeToString(out.toByteArray(),2))
+      sql.setTransactionSuccessful()
+     }finally{sql.endTransaction()}
+     dialog.dismiss();parent.removeAllViews();productResults(parent,b,kind,true,title)
+    }catch(e:Exception){link.error="Could not save. Check whether this product already has a photo."}
+   }}
+   dialog.show()
   }
  }
  private fun selectArea(original:Bitmap,done:(Bitmap)->Unit){

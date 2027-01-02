@@ -1,6 +1,13 @@
 import com.wearwise.app.MatchEngine;
 public class MatchEngineTest {
  public static void main(String[] args){
+  assert MatchEngine.productKey("https://www.myntra.com/shirts/test/123456/buy?x=y").equals("Myntra/123456");
+  assert MatchEngine.productKey("https://www.amazon.in/dp/B123456789?tag=x").equals(MatchEngine.productKey("https://amazon.in/abc/dp/B123456789"));
+  assert MatchEngine.productKey("https://www.flipkart.com/shirt/p/itm123?pid=ABC").equals("Flipkart/itm123");
+  assert MatchEngine.productKey("https://www.amazon.in/s?k=shoes").isEmpty();
+  assert MatchEngine.productKey("https://evil.com/dp/B123456789").isEmpty();
+  byte[] px=new byte[192],py=new byte[192];py[0]=(byte)255;
+  assert MatchEngine.photoDistance(px,px)==0 && MatchEngine.photoDistance(px,py)==65025;
   assert MatchEngine.score("Olive","Beige")==95;
   assert MatchEngine.score("Green","Black")==86;
   assert MatchEngine.score("Red","Red")==72;
