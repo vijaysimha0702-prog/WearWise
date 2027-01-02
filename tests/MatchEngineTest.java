@@ -28,6 +28,11 @@ public class MatchEngineTest {
   assert MatchEngine.outfitHarmony(java.util.List.of("Navy","Beige","White"))>=80;
   assert MatchEngine.preferenceBonus("Navy","Roadster","blue, navy","Roadster;Other")==11;
   assert MatchEngine.preferenceBonus("Navy","", "red","")==0;
+  assert java.util.Arrays.equals(MatchEngine.clampCrop(100,200,-15,10,120,180),new int[]{0,10,100,180});
+  assert MatchEngine.clampCrop(100,100,20,20,23,50)==null;
+  assert MatchEngine.clampCrop(100,100,Float.NaN,0,99,99)==null;
+  assert MatchEngine.photoShoppingQuery("Men","Navy","Blazer","Office").equals("men navy blazer office");
+  System.out.println("PASS: outfit region crop bounds, photo shopping query");
   System.out.println("PASS: colour matching, garment label mapping, outfit harmony, preference ranking and safe retailer search URLs");
  }
 }

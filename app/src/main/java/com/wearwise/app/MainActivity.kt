@@ -11,9 +11,6 @@ import android.widget.*
 import java.io.File
 import java.security.MessageDigest
 import kotlin.math.*
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.label.ImageLabeling
-import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 
 class MainActivity:Activity(){
  private lateinit var db:Db
@@ -59,7 +56,7 @@ class MainActivity:Activity(){
  }
  private fun home(){text(body,"Dress smart. Shop smarter.",26,true);text(body,"Match your own clothes before buying something new.",16);val p=panel();text(p,"Your wardrobe",20,true);text(p,items().size.toString()+" clothing items");btn(p,"Add a clothing photo"){editing=null;photo=null;pendingPhotos.clear();show("Add")};btn(p,"Find matching outfits"){show("Stylist")};btn(p,"Outfits"){show("Outfits")};val q=panel();text(q,"Shop the look",20,true);text(q,"Complete your outfit with missing pieces from Amazon, Flipkart and Myntra.");btn(q,"Shopping searches"){show("Shopping")};btn(q,"Saved shopping items"){show("Wishlist")};text(body,"Offline-first • Photos stay on this device. Cloud records sync only when approved.",13)}
  private fun stylist(){
-  text(body,"AI Stylist",26,true);text(body,"Start with one piece you own. Build a coordinated outfit and shop only for what is missing.",15)
+  text(body,"AI Stylist",26,true);text(body,"Upload a complete outfit photo to find similar pieces, or style clothes you already own.",15)
   val summary=panel();text(summary,"Your wardrobe",20,true)
   val garments=items();text(summary,"${garments.size} pieces · ${garments.map{it["category"]}.distinct().size} categories")
   btn(summary,"Add a clothing photo"){editing=null;photo=null;pendingPhotos.clear();show("Add")}
@@ -87,7 +84,9 @@ class MainActivity:Activity(){
  private fun image(p:LinearLayout,path:String?){if(!path.isNullOrBlank())BitmapFactory.decodeFile(path)?.let{p.addView(ImageView(this).apply{setImageBitmap(it);scaleType=ImageView.ScaleType.FIT_CENTER},LinearLayout.LayoutParams(-1,dp(156)))}}
  private fun add(){
   val g=editing; val p=panel();text(p,if(g==null)"Add clothing" else "Edit clothing",24,true)
-  photo?.let{p.addView(ImageView(this).apply{setImageBitmap(it);scaleType=ImageView.ScaleType.FIT_CENTER},LinearLayout.LayoutParams(-1,dp(180)))}?:image(p,g?.get("photo"))
+  var selectedPhoto=photo
+  val photoView=photo?.let{bmp->ImageView(this).apply{setImageBitmap(bmp);scaleType=ImageView.ScaleType.FIT_CENTER;p.addView(this,LinearLayout.LayoutParams(-1,dp(180)))}} 
+  if(photoView==null)image(p,g?.get("photo"))
   btn(p,"Choose photo from gallery"){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},101)}
   if(g==null)btn(p,"Choose multiple photos"){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE);putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)},103)}
   if(pendingPhotos.isNotEmpty())text(p,"Review each photo before saving · ${pendingPhotos.size} remaining",13)
@@ -96,45 +95,70 @@ class MainActivity:Activity(){
   text(p,"Season");val season=pick(p,seasons,g?.get("season")?:"All seasons");text(p,"Occasion");val occasion=pick(p,occasions,g?.get("occasion")?:"Any occasion");val brand=field(p,"Brand (optional)",g?.get("brand").orEmpty());val garmentSize=field(p,"Size (optional)",g?.get("garment_size").orEmpty());val fabric=field(p,"Fabric (optional)",g?.get("fabric").orEmpty())
   text(p,"Colour is estimated from the centre of the photo. Review colour, category and material before saving.",13)
   photo?.let{captured->
-   val recognition=LinearLayout(this).apply{orientation=1};p.addView(recognition)
-   text(recognition,"On-device photo recognition",18,true)
-   val status=text(recognition,"Get an AI category suggestion. Use a clear image of one garment.",13)
+   // Put the results next to the photo, rather than below a long manual form.
+   val recognition=LinearLayout(this).apply{orientation=1;background=shape(bg);setPadding(dp(10),dp(10),dp(10),dp(10))}
+   p.addView(recognition,2)
+   text(recognition,"Analyze your outfit",21,true)
+   val status=text(recognition,"Analyzing the photo on your device…",14)
    val actions=LinearLayout(this).apply{orientation=1};recognition.addView(actions)
    var busy=false
-   btn(recognition,"Analyze photo"){
-    if(busy)return@btn
-    busy=true;actions.removeAllViews();status.text="Analyzing on this device…"
-    try{
-     val labeler=ImageLabeling.getClient(ImageLabelerOptions.Builder().setConfidenceThreshold(0.45f).build())
-     labeler.process(InputImage.fromBitmap(captured,0)).addOnCompleteListener{task->
-      labeler.close();busy=false
-      if(photo!==captured || screen!="Add" || !recognition.isAttachedToWindow)return@addOnCompleteListener
-      if(!task.isSuccessful){status.text="Recognition unavailable. Enter the clothing details manually.";return@addOnCompleteListener}
-      val candidates=task.result.filter{MatchEngine.categoryForLabel(it.text).isNotBlank()&&it.confidence>=0.55f}.sortedByDescending{it.confidence}
-      val best=candidates.firstOrNull()
-      if(best==null){status.text="No confident garment category found. Please choose the category manually.";return@addOnCompleteListener}
-      val group=MatchEngine.categoryForLabel(best.text)
-      val conflict=candidates.firstOrNull{MatchEngine.categoryForLabel(it.text)!=group}
-      if(conflict!=null && best.confidence-conflict.confidence<0.12f){
-       status.text="Several possible categories detected. Please confirm the clothing category manually."
-      }else{
-       status.text="Suggested: ${best.text} · $group · ${(best.confidence*100).roundToInt()}% model confidence. Review before applying."
-       btn(actions,"Use suggested category"){
-        cat.setSelection(categories.indexOf(group).coerceAtLeast(0))
-        if(label.text.isBlank())label.setText(best.text)
-        status.text="Category applied. Edit any field before saving."
-       }
-      }
+   fun pieceCard(piece:OutfitPhotoAnalyzer.Piece,index:Int){
+    val row=LinearLayout(this).apply{orientation=1;background=shape(Color.WHITE);setPadding(dp(10),dp(8),dp(10),dp(8))}
+    actions.addView(row,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(10)})
+    text(row,"Piece $index · ${piece.title}",18,true)
+    if(piece.bitmap!==captured)row.addView(ImageView(this).apply{setImageBitmap(piece.bitmap);scaleType=ImageView.ScaleType.FIT_CENTER},LinearLayout.LayoutParams(-1,dp(112)))
+    text(row,piece.detail,13)
+    val name=field(row,"Garment name for shopping",piece.title)
+    val group=pick(row,categories,piece.category)
+    val shade=pick(row,MatchEngine.COLORS,detectColor(piece.bitmap))
+    text(row,"Review the estimated colour and garment type.",12)
+    val retailerRow=LinearLayout(this).apply{orientation=0};row.addView(retailerRow)
+    retailers.forEach{r->retailerRow.addView(Button(this).apply{
+     text=r;isAllCaps=false;textSize=12f;setTextColor(Color.WHITE);background=shape(green,10)
+     setOnClickListener{
+      val garment=name.text.toString().trim().ifBlank{group.selectedItem.toString()}
+      val query=MatchEngine.photoShoppingQuery(currentProfile()["audience"].orEmpty(),shade.selectedItem.toString(),garment,occasion.selectedItem.toString())
+      openShop(r,query)
      }
-    }catch(e:Exception){busy=false;status.text="Recognition unavailable. Enter details manually."}
+    },LinearLayout.LayoutParams(0,dp(48),1f).apply{marginEnd=dp(3)})}
+    btn(row,"Use this piece in wardrobe"){
+     selectedPhoto=piece.bitmap;photoView?.setImageBitmap(piece.bitmap)
+     cat.setSelection(categories.indexOf(group.selectedItem.toString()).coerceAtLeast(0))
+     color.setSelection(MatchEngine.COLORS.indexOf(shade.selectedItem.toString()).coerceAtLeast(0))
+     label.setText(name.text.toString().trim().ifBlank{group.selectedItem.toString()})
+     status.text="Selected: ${label.text}. Review the clothing fields below, then save if you own it."
+     Toast.makeText(this,"Piece selected. Scroll to Save to wardrobe if you own it.",Toast.LENGTH_LONG).show()
+    }
    }
+   fun runAnalysis(){
+    if(busy)return
+    busy=true;actions.removeAllViews();status.text="Analyzing the photo on your device…"
+    OutfitPhotoAnalyzer.analyze(captured){pieces,full->
+     busy=false
+     if(photo!==captured||screen!="Add"||!recognition.isAttachedToWindow)return@analyze
+     if(pieces.isEmpty()){
+      status.text="No reliable garment label found. You can still build a shopping search from this photo."
+      pieceCard(OutfitPhotoAnalyzer.Piece("Clothing","Top",captured,"Manual suggestion · choose the actual item."),1)
+     }else{
+      status.text=if(full)"${pieces.size} outfit regions found. Check each garment and shop similar items." else "${pieces.size} possible garment categories. Pick the correct match or shop directly."
+      pieces.forEachIndexed{i,piece->pieceCard(piece,i+1)}
+     }
+     // A pose region/model cannot reliably separate layers or tiny accessories. Offer
+     // a correction path even when an inner shirt, tie or watch was not classified.
+     btn(actions,"Add another item to search"){
+      pieceCard(OutfitPhotoAnalyzer.Piece("Other clothing or accessory","Accessories",captured,"Manual search · enter the item name and colour."),actions.childCount+1)
+     }
+    }
+   }
+   btn(recognition,"Analyze photo"){runAnalysis()}
+   recognition.post{if(recognition.isAttachedToWindow)runAnalysis()}
   }
   if(pendingPhotos.isNotEmpty())btn(p,"Skip this photo"){photo=null;nextPhoto()}
   btn(p,"Save to wardrobe"){
    if(label.text.toString().isBlank()){toast("Enter a clothing name");return@btn}
    var path=g?.get("photo").orEmpty();var hash=g?.get("hash").orEmpty();var newFile:File?=null
    try{
-    photo?.let{bmp-> val out=java.io.ByteArrayOutputStream();bmp.compress(Bitmap.CompressFormat.JPEG,90,out);val bytes=out.toByteArray();hash=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it)};val duplicate=db.rows("SELECT id FROM garments WHERE profile_id=? AND hash=?",profile.toString(),hash).any{it["id"]!=g?.get("id")};if(duplicate){toast("This photo is already in your wardrobe");return@btn};newFile=File.createTempFile("garment-",".jpg",filesDir);newFile!!.writeBytes(bytes);path=newFile!!.absolutePath}
+    selectedPhoto?.let{bmp-> val out=java.io.ByteArrayOutputStream();bmp.compress(Bitmap.CompressFormat.JPEG,90,out);val bytes=out.toByteArray();hash=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it)};val duplicate=db.rows("SELECT id FROM garments WHERE profile_id=? AND hash=?",profile.toString(),hash).any{it["id"]!=g?.get("id")};if(duplicate){toast("This photo is already in your wardrobe");return@btn};newFile=File.createTempFile("garment-",".jpg",filesDir);newFile!!.writeBytes(bytes);path=newFile!!.absolutePath}
     val values=arrayOf("name" to label.text.toString().trim(),"category" to cat.selectedItem.toString(),"color" to color.selectedItem.toString(),"pattern" to pattern.selectedItem.toString(),"photo" to path,"hash" to hash,"season" to season.selectedItem.toString(),"occasion" to occasion.selectedItem.toString(),"brand" to brand.text.toString().trim(),"garment_size" to garmentSize.text.toString().trim(),"fabric" to fabric.text.toString().trim())
     if(g==null)db.insert("garments",*values,"profile_id" to profile,"created" to System.currentTimeMillis()) else db.update("garments",g["id"]!!.toLong(),*values)
     if(newFile!=null)g?.get("photo")?.takeIf{it.isNotBlank()}?.let{File(it).delete()};editing=null;photo=null;if(pendingPhotos.isNotEmpty())nextPhoto() else show("Wardrobe")
@@ -142,12 +166,12 @@ class MainActivity:Activity(){
   }
  }
  private fun loadPhoto(uri:Uri):Bitmap?{
-  val opts=BitmapFactory.Options().apply{inJustDecodeBounds=true}
-  contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it,null,opts)}
-  if(opts.outWidth<=0||opts.outHeight<=0)return null
-  var sample=1;while(max(opts.outWidth,opts.outHeight)/sample>1200)sample*=2
-  opts.inJustDecodeBounds=false;opts.inSampleSize=sample
-  return contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it,null,opts)}
+  return ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver,uri)){decoder,info,_->
+   decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
+   val w=info.size.width;val h=info.size.height
+   val scale=min(1.0,1200.0/max(w,h).coerceAtLeast(1))
+   decoder.setTargetSize((w*scale).roundToInt().coerceAtLeast(1),(h*scale).roundToInt().coerceAtLeast(1))
+  }
  }
  private fun nextPhoto(){
   while(pendingPhotos.isNotEmpty()){

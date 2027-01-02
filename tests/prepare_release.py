@@ -1,6 +1,7 @@
 """Verify the assembled APK identity and produce the public metadata, no credentials."""
 import hashlib, json, os, pathlib, re, subprocess
 root=pathlib.Path("out"); apk=root/"WearWise.apk"
+assert 0 < apk.stat().st_size <= 100_000_000, "APK exceeds existing stable updater size limit"
 bt=pathlib.Path(os.environ["ANDROID_HOME"])/"build-tools"/"35.0.0"
 badging=subprocess.check_output([str(bt/"aapt"),"dump","badging",str(apk)],text=True)
 m=re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",badging)

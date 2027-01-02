@@ -32,11 +32,11 @@ jobs:
         run: |
           set -euo pipefail
           export WW_VERSION_CODE=$((1000+GITHUB_RUN_NUMBER*100+GITHUB_RUN_ATTEMPT))
-          export WW_VERSION_NAME="0.6.${GITHUB_RUN_NUMBER}-preview"
+          export WW_VERSION_NAME="0.7.${GITHUB_RUN_NUMBER}-preview"
           export WW_STABLE=false
           mkdir -p out
           if [[ "$GITHUB_REF" == refs/heads/main && -n "$WEARWISE_SIGNING_KEY_B64" && -n "$WEARWISE_SIGNING_PASSWORD" && -n "$WEARWISE_SIGNER_SHA256" && -n "$WEARWISE_GOOGLE_SERVICES_JSON_B64" && -n "$WEARWISE_FIREBASE_RELEASE_SERVICE_ACCOUNT" && "$WEARWISE_FIREBASE_PROJECT_ID" == wearwise* ]]; then
-            export WW_STABLE=true WW_VERSION_NAME="0.6.${GITHUB_RUN_NUMBER}"
+            export WW_STABLE=true WW_VERSION_NAME="0.7.${GITHUB_RUN_NUMBER}"
             export WW_KEYSTORE="$(mktemp)"
             chmod 600 "$WW_KEYSTORE"
             trap 'rm -f "$WW_KEYSTORE" app/google-services.json' EXIT

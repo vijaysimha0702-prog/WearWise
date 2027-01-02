@@ -1,5 +1,5 @@
 """Smoke the installed APK; no login, cloud writes, or real shopping."""
-import re, subprocess, time, json, pathlib, sys, xml.etree.ElementTree as ET
+import re, subprocess, time, json, pathlib, sys, struct, zlib, xml.etree.ElementTree as ET
 meta=json.loads(pathlib.Path("preview/release.json").read_text())
 package=meta["packageName"]
 
@@ -29,7 +29,7 @@ def find(label, scroll=False, exact=True, attempts=None):
     for i in range(attempts or (12 if scroll else 7)):
         time.sleep(0.65)
         for n in nodes():
-            s=n.get("text","")
+            s=n.get("text","") or n.get("content-desc","")
             if (s == label if exact else label.lower() in s.lower()):
                 bounds=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
                 if len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]>bounds[1]: return bounds
@@ -108,3 +108,41 @@ else:
     find("Local only · sign in to sync", scroll=True)
 print("PASS: account profile and update channel screen")
 
+
+# A synthetic local image exercises real on-device inference and the safe
+# uncertain-label fallback without using any private or internet-sourced photo.
+def synthetic_png(path):
+    w,h=480,640
+    def rgb(x,y):
+        if 100<x<380 and 100<y<300: return bytes((24,54,100))
+        if 195<x<285 and 120<y<280: return bytes((245,245,245))
+        if (155<x<220 or 255<x<320) and 300<y<530: return bytes((28,50,90))
+        if (140<x<225 or 250<x<335) and 530<y<570: return bytes((245,245,245))
+        return bytes((180,190,165))
+    data=b"".join(b"\x00"+b"".join(rgb(x,y) for x in range(w)) for y in range(h))
+    def chunk(k,v):return struct.pack(">I",len(v))+k+v+struct.pack(">I",zlib.crc32(k+v)&0xffffffff)
+    pathlib.Path(path).write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(data))+chunk(b"IEND",b""))
+synthetic_png("/tmp/wearwise-ci-outfit.png")
+adb("shell","mkdir","-p","/sdcard/Download")
+adb("push","/tmp/wearwise-ci-outfit.png","/sdcard/Download/wearwise-ci-outfit.png")
+adb("shell","am","broadcast","-a","android.intent.action.MEDIA_SCANNER_SCAN_FILE","-d","file:///sdcard/Download/wearwise-ci-outfit.png")
+click("Home")
+click("Add a clothing photo")
+click("Choose photo from gallery")
+try:
+    click("wearwise-ci-outfit.png",exact=False)
+except AssertionError:
+    # DocumentsUI normally has a navigation drawer and Downloads root.
+    for drawer in ("Show roots","Open navigation drawer","Navigate up"):
+        try:
+            click(drawer);break
+        except AssertionError:continue
+    click("Downloads")
+    click("wearwise-ci-outfit.png",exact=False)
+find("Analyze your outfit",scroll=True)
+# The bundled models must return a useful card (a real or manual suggestion).
+find("Piece 1",exact=False,attempts=30)
+find("Amazon",scroll=True)
+find("Flipkart",scroll=True)
+find("Myntra",scroll=True)
+print("PASS: photo import, on-device analysis result and retailer options")

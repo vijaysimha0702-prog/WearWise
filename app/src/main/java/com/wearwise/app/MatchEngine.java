@@ -48,7 +48,7 @@ public final class MatchEngine {
    case "jeans","shorts","trousers","pants","skirt","tights"->"Bottom";
    case "dress","gown"->"Dress";
    case "sari","saree","kimono","kurta"->"Ethnic wear";
-   case "jacket","coat","blazer","cardigan"->"Outerwear";
+   case "jacket","coat","blazer","cardigan","suit"->"Outerwear";
    case "shoe","shoes","footwear","sandal","boot","sneakers"->"Footwear";
    case "hat","handbag","bag","sunglasses","necklace","bracelet","tie","watch","belt","scarf"->"Accessories";
    default->"";
@@ -69,6 +69,18 @@ public final class MatchEngine {
   if(!color.isBlank()&&Arrays.stream(favoriteColors.split("[,;/]")).anyMatch(c->c.trim().equalsIgnoreCase(color)))bonus+=6;
   if(!brand.isBlank()&&Arrays.stream(favoriteBrands.split("[,;/]")).anyMatch(b->b.trim().equalsIgnoreCase(brand)))bonus+=5;
   return bonus;
+ }
+ /** Clamp an approximate crop to valid bitmap bounds; null for a tiny or invalid region. */
+ public static int[] clampCrop(int w,int h,float l,float t,float r,float b){
+  if(w<1||h<1||!Float.isFinite(l)||!Float.isFinite(t)||!Float.isFinite(r)||!Float.isFinite(b))return null;
+  int x=Math.max(0,Math.min(w,(int)Math.floor(l))),y=Math.max(0,Math.min(h,(int)Math.floor(t)));
+  int right=Math.max(0,Math.min(w,(int)Math.ceil(r))),bottom=Math.max(0,Math.min(h,(int)Math.ceil(b)));
+  if(right-x<8||bottom-y<8)return null;
+  return new int[]{x,y,right,bottom};
+ }
+ public static String photoShoppingQuery(String audience,String color,String garment,String occasion){
+  String group=switch(audience){case "Men"->"men";case "Women"->"women";case "Child"->"kids";case "Teenager"->"teen";default->"";};
+  return java.util.stream.Stream.of(group,color,garment,occasion.equals("Any occasion")?"":occasion).map(v->v.trim().toLowerCase(Locale.ROOT)).filter(v->!v.isEmpty()).collect(java.util.stream.Collectors.joining(" "));
  }
  private MatchEngine(){}
 }

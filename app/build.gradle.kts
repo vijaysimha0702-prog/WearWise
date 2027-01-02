@@ -32,5 +32,6 @@ dependencies {
  implementation("androidx.core:core:1.13.1")
  // Bundled, offline general-purpose image model; no paid inference API.
  implementation("com.google.mlkit:image-labeling:17.0.9")
+ implementation("com.google.mlkit:pose-detection:18.0.0-beta5")
 }
 

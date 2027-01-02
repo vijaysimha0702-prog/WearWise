@@ -5,7 +5,7 @@
 | Men, women, children, teens | Local family profiles; guardian consent for optional upload; online parental account isolation not complete |
 | Auth | Local guest, configurable Firebase Email/Password and verification; Google sign-in and OTP pending |
 | Personal fashion profile | Basic profile, sizes, style, budget, colour, brand, optional measurements/skin tone/climate and clothing preferences; physical details device-only |
-| Clothing recognition | Gallery/camera, sequential batch review, approximate colour and duplicate hash; bundled ML Kit general image labels with explicit user-confirmed category and uncertainty; pattern/fabric manual; dedicated fashion model, segmentation, background removal and real garment-photo evaluation pending |
+| Clothing recognition | Gallery/camera, sequential batch review, approximate colour and duplicate hash; bundled ML Kit pose-guided upper/lower/footwear crops and general image label suggestions; possible contrasting inner layer, editable item names/colors, multiple label alternatives, and direct retailer searches. Pose guides approximate crops, not instance segmentation. Pattern/fabric remain manual; real garment-photo evaluation and background removal pending |
 | Outfit matching | AI Stylist navigation, owned-first rules, occasion/season and favourite colour/brand ranking, pairwise harmony and missing-piece count, save outfits |
 | Digital wardrobe | Offline SQLite, filters, edit/delete, wear history, separate local family profiles, manual cloud metadata sync source |
 | Virtual try-on | Pending approved model, compute and privacy evaluation; not simulated |
