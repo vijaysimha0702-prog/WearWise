@@ -142,6 +142,9 @@ except AssertionError:
     click("Downloads")
     click("wearwise-ci-outfit.png",exact=False)
 find("Your outfit",scroll=True)
+click("Search stores with photo",scroll=True)
+find("Photo search")
+adb("shell","input","keyevent","4")
 # The bundled models must return a useful card (a real or manual suggestion).
 find("Detected clothing",attempts=30)
 find("Piece 1",exact=False,attempts=15)

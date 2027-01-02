@@ -131,6 +131,7 @@ class MainActivity:Activity(){
    p.addView(recognition,2)
    text(recognition,"Your outfit",23,true)
    val status=text(recognition,"Analyzing the photo on your device…",14)
+   btn(recognition,"Search stores with photo"){LookSearch(this,db,profile,captured).start()}
    val result=LinearLayout(this).apply{orientation=1};recognition.addView(result)
    var busy=false
    var available=emptyList<OutfitPhotoAnalyzer.Piece>()
