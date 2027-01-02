@@ -8,6 +8,8 @@ android {
     defaultConfig {
         applicationId = if (stable) "com.wearwise.mobile" else "com.wearwise.app"
         minSdk = 30; targetSdk = 35; versionCode = buildCode; versionName = buildName
+        // Supported: modern 64-bit Android phones and x86_64 CI emulator.
+        ndk { abiFilters += setOf("arm64-v8a", "x86_64") }
         manifestPlaceholders["appLabel"] = if (stable) "WearWise" else "WearWise Preview"
     }
     if (stable) {
