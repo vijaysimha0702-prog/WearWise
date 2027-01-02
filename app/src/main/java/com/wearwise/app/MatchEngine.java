@@ -82,6 +82,45 @@ public final class MatchEngine {
   String group=switch(audience){case "Men"->"men";case "Women"->"women";case "Child"->"kids";case "Teenager"->"teen";default->"";};
   return java.util.stream.Stream.of(group,color,garment,occasion.equals("Any occasion")?"":occasion).map(v->v.trim().toLowerCase(Locale.ROOT)).filter(v->!v.isEmpty()).collect(java.util.stream.Collectors.joining(" "));
  }
+ /** Offline style suggestions: not retail products, prices or visual matches. */
+ public static final class StylePiece {
+  public final String name,color,category;
+  public final int styleId;
+  StylePiece(String name,String color,String category,int styleId){this.name=name;this.color=color;this.category=category;this.styleId=styleId;}
+  public String title(){return color+" "+name;}
+ }
+ private static final List<StylePiece> STYLE_RULES=List.of(
+  new StylePiece("chinos","Beige","Bottom",0),new StylePiece("sneakers","White","Footwear",1),
+  new StylePiece("leather watch","Brown","Accessories",2),new StylePiece("button-up shirt","White","Top",3),
+  new StylePiece("tailored trousers","Black","Bottom",4),new StylePiece("formal shoes","Black","Footwear",5),
+  new StylePiece("leather belt","Black","Accessories",6),new StylePiece("casual T-shirt","Grey","Top",7),
+  new StylePiece("jeans","Navy","Bottom",8),new StylePiece("cardigan","Cream","Outerwear",9),
+  new StylePiece("ballet flats","Beige","Footwear",10),new StylePiece("handbag","Brown","Accessories",11));
+ public static List<StylePiece> styleSuggestions(String category,String color,String audience,String occasion,String preferences){
+  if(!COLORS.contains(color))color="Navy";
+  final String base=color;
+  final boolean formal=Set.of("Office","Wedding").contains(occasion);
+  final boolean women="Women".equals(audience);
+  List<StylePiece> result=new ArrayList<>();
+  for(String target:categories(category)){
+   StylePiece best=null;int bestScore=Integer.MIN_VALUE;
+   for(StylePiece piece:STYLE_RULES){
+    if(!target.equals(piece.category))continue;
+    int rank=score(base,piece.color)+(piece.color.equals(base)?-18:0);
+    rank+=preferenceBonus(piece.color,"",preferences,"");
+    // Prefer an intentional mix of colours across the look.
+    for(StylePiece previous:result)if(previous.color.equals(piece.color))rank-=10;
+    if(formal&&(piece.styleId==4||piece.styleId==5||piece.styleId==3||piece.styleId==6))rank+=25;
+    if(!formal&&(piece.styleId==0||piece.styleId==1||piece.styleId==2))rank+=13;
+    if(women&&(piece.styleId==10||piece.styleId==11))rank+=30;
+    if(!women&&(piece.styleId==10||piece.styleId==11))rank-=25;
+    if("Child".equals(audience)&&(piece.styleId==2||piece.styleId==5||piece.styleId==6))rank-=15;
+    if(rank>bestScore){bestScore=rank;best=piece;}
+   }
+   if(best!=null)result.add(best);
+  }
+  return result;
+ }
  private MatchEngine(){}
 }
 

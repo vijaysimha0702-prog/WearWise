@@ -83,78 +83,132 @@ class MainActivity:Activity(){
  }
  private fun image(p:LinearLayout,path:String?){if(!path.isNullOrBlank())BitmapFactory.decodeFile(path)?.let{p.addView(ImageView(this).apply{setImageBitmap(it);scaleType=ImageView.ScaleType.FIT_CENTER},LinearLayout.LayoutParams(-1,dp(156)))}}
  private fun add(){
-  val g=editing; val p=panel();text(p,if(g==null)"Add clothing" else "Edit clothing",24,true)
+  val g=editing; val p=panel();text(p,if(photo!=null)"Style this photo" else if(g==null)"Add clothing" else "Edit clothing",24,true)
   var selectedPhoto=photo
-  val photoView=photo?.let{bmp->ImageView(this).apply{setImageBitmap(bmp);scaleType=ImageView.ScaleType.FIT_CENTER;p.addView(this,LinearLayout.LayoutParams(-1,dp(180)))}} 
+  val photoView=photo?.let{bmp->ImageView(this).apply{setImageBitmap(bmp);scaleType=ImageView.ScaleType.FIT_CENTER;p.addView(this,LinearLayout.LayoutParams(-1,dp(120)))}} 
   if(photoView==null)image(p,g?.get("photo"))
   btn(p,"Choose photo from gallery"){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},101)}
   if(g==null)btn(p,"Choose multiple photos"){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE);putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)},103)}
   if(pendingPhotos.isNotEmpty())text(p,"Review each photo before saving · ${pendingPhotos.size} remaining",13)
   btn(p,"Take clothing photo"){try{startActivityForResult(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE),102)}catch(e:Exception){toast("Camera unavailable")}}
-  val label=field(p,"Clothing name",g?.get("name").orEmpty());text(p,"Category");val cat=pick(p,categories,g?.get("category").orEmpty());text(p,"Colour");val color=pick(p,MatchEngine.COLORS,photo?.let{detectColor(it)}?:g?.get("color").orEmpty());text(p,"Pattern");val pattern=pick(p,listOf("Solid","Striped","Checked","Floral","Printed","Other","Unknown"),g?.get("pattern")?:"Unknown")
-  text(p,"Season");val season=pick(p,seasons,g?.get("season")?:"All seasons");text(p,"Occasion");val occasion=pick(p,occasions,g?.get("occasion")?:"Any occasion");val brand=field(p,"Brand (optional)",g?.get("brand").orEmpty());val garmentSize=field(p,"Size (optional)",g?.get("garment_size").orEmpty());val fabric=field(p,"Fabric (optional)",g?.get("fabric").orEmpty())
-  text(p,"Colour is estimated from the centre of the photo. Review colour, category and material before saving.",13)
+  val form=LinearLayout(this).apply{orientation=1;visibility=if(photo==null)View.VISIBLE else View.GONE}
+  p.addView(form)
+  val label=field(form,"Clothing name",g?.get("name").orEmpty());text(form,"Category");val cat=pick(form,categories,g?.get("category").orEmpty());text(form,"Colour");val color=pick(form,MatchEngine.COLORS,photo?.let{detectColor(it)}?:g?.get("color").orEmpty());text(form,"Pattern");val pattern=pick(form,listOf("Solid","Striped","Checked","Floral","Printed","Other","Unknown"),g?.get("pattern")?:"Unknown")
+  text(form,"Season");val season=pick(form,seasons,g?.get("season")?:"All seasons");text(form,"Occasion");val occasion=pick(form,occasions,g?.get("occasion")?:"Any occasion");val brand=field(form,"Brand (optional)",g?.get("brand").orEmpty());val garmentSize=field(form,"Size (optional)",g?.get("garment_size").orEmpty());val fabric=field(form,"Fabric (optional)",g?.get("fabric").orEmpty())
+  text(form,"Colour is estimated from the centre of the photo. Review colour, category and material before saving.",13)
   photo?.let{captured->
-   // Put the results next to the photo, rather than below a long manual form.
-   val recognition=LinearLayout(this).apply{orientation=1;background=shape(bg);setPadding(dp(10),dp(10),dp(10),dp(10))}
+   val recognition=LinearLayout(this).apply{orientation=1;setPadding(0,dp(6),0,dp(8))}
    p.addView(recognition,2)
-   text(recognition,"Analyze your outfit",21,true)
+   text(recognition,"Your outfit",23,true)
    val status=text(recognition,"Analyzing the photo on your device…",14)
-   val actions=LinearLayout(this).apply{orientation=1};recognition.addView(actions)
+   val result=LinearLayout(this).apply{orientation=1};recognition.addView(result)
    var busy=false
-   fun pieceCard(piece:OutfitPhotoAnalyzer.Piece,index:Int){
-    val row=LinearLayout(this).apply{orientation=1;background=shape(Color.WHITE);setPadding(dp(10),dp(8),dp(10),dp(8))}
-    actions.addView(row,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(10)})
-    text(row,"Piece $index · ${piece.title}",18,true)
-    if(piece.bitmap!==captured)row.addView(ImageView(this).apply{setImageBitmap(piece.bitmap);scaleType=ImageView.ScaleType.FIT_CENTER},LinearLayout.LayoutParams(-1,dp(112)))
-    text(row,piece.detail,13)
-    val name=field(row,"Garment name for shopping",piece.title)
-    val group=pick(row,categories,piece.category)
-    val shade=pick(row,MatchEngine.COLORS,detectColor(piece.bitmap))
-    text(row,"Review the estimated colour and garment type.",12)
-    val retailerRow=LinearLayout(this).apply{orientation=0};row.addView(retailerRow)
-    retailers.forEach{r->retailerRow.addView(Button(this).apply{
-     text=r;isAllCaps=false;textSize=12f;setTextColor(Color.WHITE);background=shape(green,10)
-     setOnClickListener{
-      val garment=name.text.toString().trim().ifBlank{group.selectedItem.toString()}
-      val query=MatchEngine.photoShoppingQuery(currentProfile()["audience"].orEmpty(),shade.selectedItem.toString(),garment,occasion.selectedItem.toString())
-      openShop(r,query)
+   var available=emptyList<OutfitPhotoAnalyzer.Piece>()
+   var active=0
+   var garment=""
+   var category="Top"
+   var shade=detectColor(captured)
+   var event="Casual"
+   fun imageCard(parent:LinearLayout,bmp:Bitmap,height:Int){
+    parent.addView(ImageView(this).apply{setImageBitmap(bmp);scaleType=ImageView.ScaleType.FIT_CENTER;background=shape(bg,10)},LinearLayout.LayoutParams(-1,dp(height)))
+   }
+   fun retailerButtons(parent:LinearLayout,query:String){
+    val row=LinearLayout(this);parent.addView(row)
+    retailers.forEach{r->row.addView(Button(this).apply{text=r;isAllCaps=false;textSize=12f;setTextColor(Color.WHITE);background=shape(green,10);setOnClickListener{openShop(r,query)}},LinearLayout.LayoutParams(0,dp(44),1f).apply{marginEnd=dp(3)})}
+   }
+   fun selectPiece(i:Int){
+    active=i;val piece=available[i];garment=piece.title;category=piece.category;shade=detectColor(piece.bitmap)
+   }
+   fun draw(){
+    result.removeAllViews()
+    if(available.isEmpty())return
+    val source=available[active]
+    text(result,"Detected clothing",18,true)
+    val strip=HorizontalScrollView(this).apply{isHorizontalScrollBarEnabled=false};result.addView(strip)
+    val tiles=LinearLayout(this);strip.addView(tiles)
+    available.forEachIndexed{i,piece->
+     val tile=LinearLayout(this).apply{orientation=1;background=shape(if(i==active)Color.rgb(224,238,234) else bg,10);setPadding(dp(7),dp(7),dp(7),dp(5))}
+     tiles.addView(tile,LinearLayout.LayoutParams(dp(108),-2).apply{marginEnd=dp(6)})
+     imageCard(tile,piece.bitmap,76)
+     text(tile,"Piece ${i+1} · "+if(i==active)garment else piece.title,12,true)
+     tile.setOnClickListener{selectPiece(i);draw()}
+    }
+    text(result,"$shade $garment",19,true)
+    text(result,source.detail,12)
+    btn(result,"Correct detected clothing"){
+     val editor=LinearLayout(this).apply{orientation=1;setPadding(dp(18),0,dp(18),0)}
+     val name=field(editor,"Garment name",garment);text(editor,"Category");val group=pick(editor,categories,category)
+     text(editor,"Colour");val colorChoice=pick(editor,MatchEngine.COLORS,shade)
+     AlertDialog.Builder(this).setTitle("Review the garment").setView(editor).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->
+      garment=name.text.toString().trim().ifBlank{group.selectedItem.toString()};category=group.selectedItem.toString();shade=colorChoice.selectedItem.toString();draw()
+     }.show()
+    }
+    text(result,"Recommended matching outfit",22,true)
+    text(result,"Choose an occasion",12)
+    val choice=pick(result,occasions,event)
+    val look=LinearLayout(this).apply{orientation=1};result.addView(look)
+    fun renderLook(){
+     look.removeAllViews()
+     val info=currentProfile()
+     val suggestions=MatchEngine.styleSuggestions(category,shade,info["audience"].orEmpty(),event,info["colors"].orEmpty())
+     val tiles=LinearLayout(this);look.addView(tiles)
+     val selected=TextView(this).apply{setTextColor(ink);textSize=16f;setPadding(0,dp(8),0,dp(4))}
+     val links=LinearLayout(this).apply{orientation=1}
+     fun shopFor(title:String,color:String,name:String){
+      selected.text="Find $title"
+      links.removeAllViews()
+      retailerButtons(links,MatchEngine.photoShoppingQuery(info["audience"].orEmpty(),color,name,event))
      }
-    },LinearLayout.LayoutParams(0,dp(48),1f).apply{marginEnd=dp(3)})}
-    btn(row,"Use this piece in wardrobe"){
-     selectedPhoto=piece.bitmap;photoView?.setImageBitmap(piece.bitmap)
-     cat.setSelection(categories.indexOf(group.selectedItem.toString()).coerceAtLeast(0))
-     color.setSelection(MatchEngine.COLORS.indexOf(shade.selectedItem.toString()).coerceAtLeast(0))
-     label.setText(name.text.toString().trim().ifBlank{group.selectedItem.toString()})
-     status.text="Selected: ${label.text}. Review the clothing fields below, then save if you own it."
-     Toast.makeText(this,"Piece selected. Scroll to Save to wardrobe if you own it.",Toast.LENGTH_LONG).show()
+     suggestions.forEach{suggestion->
+      val owned=items().filter{it["category"]==suggestion.category&&it["color"]==suggestion.color}.firstOrNull()
+      val bitmap=owned?.get("photo")?.takeIf{it.isNotBlank()}?.let{BitmapFactory.decodeFile(it)}
+      val tile=LinearLayout(this).apply{orientation=1;background=shape(bg,12);setPadding(dp(7),dp(7),dp(7),dp(7))}
+      tiles.addView(tile,LinearLayout.LayoutParams(0,-2,1f).apply{marginEnd=dp(5)})
+      if(bitmap!=null)imageCard(tile,bitmap,84) else {
+       // No fabricated catalog photos. A colour swatch shows the recommendation only.
+       val colorHex=when(suggestion.color){"White"->0xf7f7f7;"Black"->0x202226;"Beige"->0xc9b693;"Brown"->0x805233;"Navy"->0x243653;"Grey"->0x808080;"Cream"->0xf0e6d2;else->0xc2c8c8}
+       val swatch=View(this).apply{background=shape(Color.rgb((colorHex shr 16) and 255,(colorHex shr 8) and 255,colorHex and 255),9);contentDescription=suggestion.color+" colour swatch"}
+       tile.addView(swatch,LinearLayout.LayoutParams(-1,dp(84)))
+      }
+      text(tile,owned?.get("name")?:suggestion.title(),14,true)
+      text(tile,if(owned!=null)"Owned" else "Shop this style",12)
+      tile.setOnClickListener{shopFor(suggestion.title(),suggestion.color,suggestion.name)}
+     }
+     look.addView(selected);look.addView(links)
+     suggestions.firstOrNull()?.let{shopFor(it.title(),it.color,it.name)}
+     text(look,"Style suggestions, not verified product listings. Check photos, prices and availability in the retailer.",12)
+    }
+    choice.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){event=choice.selectedItem.toString();renderLook()};override fun onNothingSelected(parent:AdapterView<*>?){}}
+    renderLook()
+    text(result,"Find the same garment",18,true)
+    retailerButtons(result,MatchEngine.photoShoppingQuery(currentProfile()["audience"].orEmpty(),shade,garment,"Any occasion"))
+    btn(result,"Visual search with photo"){shareVisualSearch(source.bitmap)}
+    text(result,"Share the selected crop only if you choose a visual-search app. Its results may be similar rather than identical.",12)
+    btn(result,"Use this piece in wardrobe"){
+     selectedPhoto=source.bitmap;photoView?.setImageBitmap(source.bitmap)
+     cat.setSelection(categories.indexOf(category).coerceAtLeast(0));color.setSelection(MatchEngine.COLORS.indexOf(shade).coerceAtLeast(0))
+     label.setText(garment);form.visibility=View.VISIBLE
+     form.post{(body.parent as? ScrollView)?.smoothScrollTo(0,p.top+form.top)}
     }
    }
    fun runAnalysis(){
     if(busy)return
-    busy=true;actions.removeAllViews();status.text="Analyzing the photo on your device…"
+    busy=true;result.removeAllViews();status.text="Analyzing the photo on your device…"
     OutfitPhotoAnalyzer.analyze(captured){pieces,full->
      busy=false
      if(photo!==captured||screen!="Add"||!recognition.isAttachedToWindow)return@analyze
-     if(pieces.isEmpty()){
-      status.text="No reliable garment label found. You can still build a shopping search from this photo."
-      pieceCard(OutfitPhotoAnalyzer.Piece("Clothing","Top",captured,"Manual suggestion · choose the actual item."),1)
-     }else{
-      status.text=if(full)"${pieces.size} outfit regions found. Check each garment and shop similar items." else "${pieces.size} possible garment categories. Pick the correct match or shop directly."
-      pieces.forEachIndexed{i,piece->pieceCard(piece,i+1)}
-     }
-     // A pose region/model cannot reliably separate layers or tiny accessories. Offer
-     // a correction path even when an inner shirt, tie or watch was not classified.
-     btn(actions,"Add another item to search"){
-      pieceCard(OutfitPhotoAnalyzer.Piece("Other clothing or accessory","Accessories",captured,"Manual search · enter the item name and colour."),actions.childCount+1)
-     }
+     available=pieces.ifEmpty{listOf(OutfitPhotoAnalyzer.Piece("Clothing","Top",captured,"No reliable label · correct the garment before searching."))}
+     selectPiece(0)
+     status.text=if(pieces.isEmpty())"Review the suggested garment before continuing." else if(full)"${pieces.size} approximate regions found · select a garment to style." else "${pieces.size} possible categories · confirm the garment."
+     draw()
     }
    }
-   btn(recognition,"Analyze photo"){runAnalysis()}
+   btn(recognition,"Analyze again"){runAnalysis()}
+   btn(recognition,"Enter wardrobe details manually"){form.visibility=View.VISIBLE;form.post{(body.parent as? ScrollView)?.smoothScrollTo(0,p.top+form.top)}}
    recognition.post{if(recognition.isAttachedToWindow)runAnalysis()}
   }
   if(pendingPhotos.isNotEmpty())btn(p,"Skip this photo"){photo=null;nextPhoto()}
-  btn(p,"Save to wardrobe"){
+  btn(form,"Save to wardrobe"){
    if(label.text.toString().isBlank()){toast("Enter a clothing name");return@btn}
    var path=g?.get("photo").orEmpty();var hash=g?.get("hash").orEmpty();var newFile:File?=null
    try{
@@ -244,6 +298,19 @@ class MainActivity:Activity(){
   occasion.onItemSelectedListener=listener;season.onItemSelectedListener=listener;draw()
   btn(body,"Save outfit"){db.insert("outfits","profile_id" to profile,"name" to (g["name"]+" outfit"),"anchor_id" to g["id"]!!.toLong(),"description" to chosen.entries.joinToString("\n"){it.key+": "+it.value},"occasion" to occasion.selectedItem.toString(),"created" to System.currentTimeMillis());toast("Outfit saved in database");show("Outfits")}
   btn(body,"Back to wardrobe"){show("Wardrobe")}
+ }
+ private fun shareVisualSearch(bitmap:Bitmap){
+  AlertDialog.Builder(this).setTitle("Share garment photo?").setMessage("Choose a visual-search app, if installed. The selected photo crop will be shared only with the app you choose. WearWise does not upload it automatically.").setNegativeButton("Cancel",null).setPositiveButton("Choose app"){_,_->
+   try{
+    val dir=File(cacheDir,"visual-search").apply{mkdirs()}
+    dir.listFiles()?.filter{System.currentTimeMillis()-it.lastModified()>86400000L}?.forEach{it.delete()}
+    val file=File.createTempFile("garment-",".jpg",dir)
+    file.outputStream().use{check(bitmap.compress(Bitmap.CompressFormat.JPEG,92,it))}
+    val uri=androidx.core.content.FileProvider.getUriForFile(this,packageName+".updates",file)
+    val send=Intent(Intent.ACTION_SEND).apply{type="image/jpeg";putExtra(Intent.EXTRA_STREAM,uri);clipData=android.content.ClipData.newRawUri("Garment photo",uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)}
+    startActivity(Intent.createChooser(send,"Choose a visual-search app"))
+   }catch(e:Exception){toast("Could not share the photo. Open Google Lens and select your image manually.")}
+  }.show()
  }
  private fun openShop(retailer:String,query:String){val url=MatchEngine.searchUrl(retailer,query);try{db.insert("shopping","profile_id" to profile,"retailer" to retailer,"query" to query,"url" to url,"created" to System.currentTimeMillis());startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}catch(e:Exception){toast("Shopping app or browser unavailable")}}
  private fun shopping(){text(body,"Shopping searches",24,true);btn(body,"Open saved shopping items"){show("Wishlist")};val p=panel();val q=field(p,"Search matching clothes");

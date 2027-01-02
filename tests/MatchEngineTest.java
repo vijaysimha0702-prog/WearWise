@@ -32,6 +32,20 @@ public class MatchEngineTest {
   assert MatchEngine.clampCrop(100,100,20,20,23,50)==null;
   assert MatchEngine.clampCrop(100,100,Float.NaN,0,99,99)==null;
   assert MatchEngine.photoShoppingQuery("Men","Navy","Blazer","Office").equals("men navy blazer office");
+  var look=MatchEngine.styleSuggestions("Top","Navy","Men","Casual","");
+  assert look.size()==3;
+  assert look.get(0).title().equals("Beige chinos");
+  assert look.get(1).title().equals("White sneakers");
+  assert look.get(2).title().equals("Brown leather watch");
+  for(String category:java.util.List.of("Top","Bottom","Dress","Ethnic wear","Outerwear","Footwear","Accessories"))
+   for(String color:MatchEngine.COLORS){
+    var suggestions=MatchEngine.styleSuggestions(category,color,"Women","Office","Cream");
+    assert suggestions.size()==3;
+    assert suggestions.stream().map(p->p.category).distinct().count()==3;
+    assert suggestions.stream().allMatch(p->p.styleId>=0&&p.styleId<12);
+   }
+  assert MatchEngine.styleSuggestions("Top","Navy","Men","Office","").get(0).title().equals("Black tailored trousers");
+  System.out.println("PASS: visual matching outfit catalogue across categories and colours");
   System.out.println("PASS: outfit region crop bounds, photo shopping query");
   System.out.println("PASS: colour matching, garment label mapping, outfit harmony, preference ranking and safe retailer search URLs");
  }

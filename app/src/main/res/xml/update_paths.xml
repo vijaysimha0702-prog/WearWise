@@ -1,1 +1,1 @@
-<paths xmlns:android="http://schemas.android.com/apk/res/android"><cache-path name="verified_updates" path="updates/"/></paths>
+<paths xmlns:android="http://schemas.android.com/apk/res/android"><cache-path name="verified_updates" path="updates/"/><cache-path name="visual_search" path="visual-search/"/></paths>
