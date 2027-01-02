@@ -21,7 +21,7 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
     private var base=""
     private var token=""
     private var path=""
-    private val images=Executors.newFixedThreadPool(3)
+    companion object { private val images=Executors.newFixedThreadPool(3) }
     private val seen=mutableMapOf<String,MutableSet<String>>()
     private fun panel()=LinearLayout(a).apply { orientation=LinearLayout.VERTICAL; setPadding(28,12,28,12) }
     private fun LinearLayout.label(s:String) = addView(TextView(a).apply { text=s; textSize=17f })
@@ -36,10 +36,10 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
     private fun message(s:String)=Toast.makeText(a,s,Toast.LENGTH_LONG).show()
     private fun alive()=!a.isFinishing && !a.isDestroyed
 
-    fun compare(url:String){
+    fun compare(url:String,size:String=""){
         if(MatchEngine.productKey(url).isBlank()){message("Use a direct retailer product link");return}
         fun submit(){
-            val payload=JSONObject().put("url",url).toString().toByteArray()
+            val payload=JSONObject().put("url",url).put("size",size).toString().toByteArray()
             thread {
                 val result=runCatching {
                     val job=call("/compare",payload)
@@ -167,7 +167,7 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
             p.action("Complete the look"){confirm(true)}
         }
         dialog("Review clothing",p).setOnDismissListener {
-            images.shutdownNow()
+
             thread { runCatching { call(path,null) } }
         }
     }
@@ -232,7 +232,7 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
                     (colour.selectedItemPosition<=0 || colour.selectedItem==it.getString("colour")) &&
                     (size==null || size.selectedItemPosition<=0 || size.selectedItem.toString() in sizes(it)) &&
                     it.getLong("price_paise")/100.0<=limit
-                }.forEach { card(cards,it,t) }
+                }.forEach { card(cards,it,t,rows) }
                 if(cards.childCount==0) cards.label("No results for these filters")
             }
             p.action("Apply filters"){render()}
@@ -243,14 +243,204 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
         dialog(if(more) "Similar items" else "Best matches · "+c+" "+t,p)
     }
 
-    private fun card(p:LinearLayout,row:JSONObject,t:String){
-        val url=row.getString("url")
-        val name=row.getString("name")
-        val store=row.getString("store")
-        val price=row.getLong("price_paise")
-        val colour=row.getString("colour")
+    private fun dp(n:Int)=(n*a.resources.displayMetrics.density).toInt()
+    private fun price(row:JSONObject):String {
+        val value=row.optLong("price_paise",-1L)
+        return if(value>0) "₹"+java.math.BigDecimal.valueOf(value,2) else "Check price"
+    }
+    private fun strip(parent:LinearLayout):LinearLayout{
+        val line=LinearLayout(a)
+        parent.addView(HorizontalScrollView(a).apply { addView(line) })
+        return line
+    }
+    private fun chip(parent:LinearLayout,title:String,active:Boolean,select:()->Unit){
+        parent.addView(Button(a).apply {
+            text=title; isAllCaps=false; isSelected=active
+            setTextColor(if(active) 0xffffffff.toInt() else 0xff173854.toInt())
+            background=android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius=dp(20).toFloat()
+                setColor(if(active) 0xff154e78.toInt() else 0xffe5f1fa.toInt())
+            }
+            setPadding(dp(14),0,dp(14),0)
+            minWidth=dp(42); minimumWidth=dp(42)
+            layoutParams=LinearLayout.LayoutParams(-2,dp(40)).apply { setMargins(0,dp(5),dp(6),dp(5)) }
+            setOnClickListener { select() }
+        })
+    }
+    private fun valid(row:JSONObject):Boolean {
+        val key=MatchEngine.productKey(row.optString("url"))
+        return key.isNotBlank() && key==row.optString("id")
+    }
+    private fun savedRows():List<JSONObject>{
+        val saved=db.rows("SELECT w.title,w.url,w.price_paise,w.retailer,p.thumbnail FROM wishlist w LEFT JOIN product_photos p ON p.id=w.id WHERE w.profile_id=? ORDER BY w.created DESC LIMIT 30",profile.toString())
+        return saved.map { r->
+            val name=r.getValue("title")
+            val kind=name.lowercase().split(" ").lastOrNull { category(it).isNotBlank() }.orEmpty()
+            JSONObject().put("name",name).put("url",r["url"]).put("id",MatchEngine.productKey(r["url"]))
+                .put("type",kind).put("store",r["retailer"]).put("price_paise",r["price_paise"]?.toLongOrNull() ?: -1L)
+                .put("thumbnail",r["thumbnail"]).put("saved",true)
+        }.filter { valid(it) }
+    }
+    fun shop(){
+        val p=panel()
+        p.label("Find a style")
+        val kind=p.field("Garment type, e.g. shirt")
+        val colour=p.field("Colour (optional)")
+        val output=panel()
+        p.action("Search stores"){
+            val t=kind.text.toString().trim()
+            if(t.isBlank()) message("Enter a garment type")
+            else catalog(output,t,colour.text.toString().trim(),"")
+        }
+        p.addView(output)
+        val local=savedRows()
+        p.label("From your wishlist")
+        if(local.isEmpty()) p.label("Save a direct product link to browse it here.")
+        else carousel(p,local)
+        dialog("Style finder",p)
+    }
+    private fun catalog(target:LinearLayout,t:String,c:String,anchor:String){
+        fun fetch(){
+            val data=JSONObject().put("type",t).put("colour",c).put("anchor",anchor)
+            val marker=Any()
+            target.tag=marker
+            target.removeAllViews()
+            target.label("Searching stores…")
+            thread {
+                val response=runCatching { call("/catalog",data.toString().toByteArray()) }
+                a.runOnUiThread {
+                    if(alive() && target.isAttachedToWindow && target.tag===marker){
+                        target.removeAllViews()
+                        runCatching {
+                            val obj=response.getOrThrow()
+                            val results=obj.getJSONArray("products")
+                            val rows=(0 until results.length()).map { results.getJSONObject(it) }.filter { valid(it) }
+                            val failed=obj.optJSONArray("unavailable")
+                            if(failed!=null && failed.length()>0) target.label("Unavailable · "+failed.join(", "))
+                            if(rows.isEmpty()) target.label("No matches for this search")
+                            else carousel(target,rows)
+                        }.onFailure { e-> target.label(if(e is IllegalStateException) e.message.orEmpty() else "Store search failed. Check your connection.") }
+                    }
+                }
+            }
+        }
+        if(token.isNotBlank() && base.isNotBlank()) fetch()
+        else connect("Connect store search","Your server sends the garment description and selected product ID to connected catalogues.","Search"){fetch()}
+    }
+    private fun carousel(parent:LinearLayout,rows:List<JSONObject>){
+        val line=strip(parent)
+        for(row in rows){
+            val tile=LinearLayout(a).apply {
+                orientation=1; setPadding(0,dp(6),dp(10),dp(6))
+                layoutParams=LinearLayout.LayoutParams(dp(155),-2)
+                setOnClickListener { detail(row,rows) }
+            }
+            line.addView(tile)
+            preview(tile,row,156)
+            tile.label(row.optString("store")+" · "+price(row))
+            tile.addView(TextView(a).apply {
+                text=row.optString("name"); maxLines=2; ellipsize=android.text.TextUtils.TruncateAt.END
+            })
+            chip(tile,"View details",true){ detail(row,rows) }
+        }
+    }
+
+    private fun detail(initial:JSONObject,rows:List<JSONObject>){
+        val p=panel()
+        val variants=rows.filter { row->
+            row==initial || (initial.optString("brand").isNotBlank() && initial.optString("style_code").isNotBlank()
+                && initial.optString("brand")==row.optString("brand") && initial.optString("style_code")==row.optString("style_code")
+                && initial.optString("store")==row.optString("store") && initial.optString("type")==row.optString("type"))
+        }
+        fun draw(row:JSONObject){
+            p.removeAllViews()
+            val name=row.getString("name")
+            val url=row.getString("url")
+            val colour=row.optString("colour")
+            val t=row.optString("type")
+            val store=row.getString("store")
+            preview(p,row,228)
+            p.addView(TextView(a).apply { text=name; textSize=21f; setTypeface(null,android.graphics.Typeface.BOLD) })
+            p.label(listOf(row.optString("brand"),store,price(row)).filter { it.isNotBlank() }.joinToString(" · "))
+            if(row.optBoolean("keyword")) p.label("Keyword result · verify the design")
+            if(row.optBoolean("saved")) p.label("Saved details · prices may have changed")
+            if(colour.isNotBlank()){
+                p.label("Colour")
+                val colours=strip(p)
+                variants.filter { it.optString("colour").isNotBlank() }.distinctBy { it.optString("colour") }.forEach { option->
+                    chip(colours,option.optString("colour"),option.optString("colour")==colour){draw(option)}
+                }
+            }
+            var selected=""
+            val sizesLine=strip(p)
+            fun options(){
+                sizesLine.removeAllViews();sizesLine.label("Size  ")
+                sizes(row).distinct().forEach { s->chip(sizesLine,s,selected==s){selected=s;options()} }
+            }
+            if(sizes(row).isNotEmpty()){options()}
+            else p.label("Check size and stock with the retailer")
+            val tabs=strip(p)
+            val content=panel()
+            p.addView(content)
+            fun switchTab(similar:Boolean){
+                tabs.removeAllViews();content.removeAllViews();content.tag=null
+                chip(tabs,"Complete the look",!similar){switchTab(false)}
+                chip(tabs,"Similar items",similar){switchTab(true)}
+                if(t.isBlank()){
+                    val input=content.field("Garment type")
+                    content.action("Search similar items"){
+                        if(input.text.isNotBlank())catalog(content,input.text.toString().trim(),"",url)
+                    }
+                } else if(similar){
+                    val peers=rows.filter { it.optString("type")==t && it.optString("id")!=row.optString("id") }
+                    if(peers.isNotEmpty())carousel(content,peers)
+                    content.action("Find more in stores"){catalog(content,t,colour,url)}
+                } else {
+                    val owned=db.rows("SELECT * FROM garments WHERE profile_id=?",profile.toString())
+                    content.label("Choose a piece to check your wardrobe first")
+                    val choices=strip(content)
+                    val suggestions=panel()
+                    content.addView(suggestions)
+                    for(piece in MatchEngine.styleSuggestions(category(t),colour.lowercase().replaceFirstChar { it.uppercase() },"","Casual","")){
+                        chip(choices,piece.name,false){
+                            suggestions.tag=null;suggestions.removeAllViews()
+                            val found=owned.firstOrNull { it["category"]==piece.category && MatchEngine.score(piece.color,it["color"].orEmpty())>=72 }
+                            if(found!=null) suggestions.label("In your wardrobe · "+found["name"])
+                            else catalog(suggestions,piece.name,piece.color,"")
+                        }
+                    }
+                }
+            }
+            switchTab(true)
+            p.action("I like this · compare prices"){compare(url,selected)}
+            if(!row.optBoolean("saved")) saveActions(p,row,t)
+            p.action("Buy on "+store){openStore(url)}
+        }
+        draw(initial)
+        dialog("Product details",p)
+    }
+
+    private fun openStore(url:String){
+        if(MatchEngine.productKey(url).isBlank())return
+        val intent=Intent(Intent.ACTION_VIEW,Uri.parse(url))
+        intent.putExtras(android.os.Bundle().apply { putBinder("android.support.customtabs.extra.SESSION",null) })
+        runCatching { a.startActivity(intent) }.onFailure { message("Cannot open store") }
+    }
+
+    private fun preview(p:LinearLayout,row:JSONObject,height:Int){
+        val name=row.optString("name")
         val preview=ImageView(a).apply { contentDescription=name }
-        p.addView(preview,-1,440)
+        preview.setBackgroundColor(0xffedf4fa.toInt())
+        p.addView(preview,-1,dp(height))
+        if(row.optString("image").isBlank()){
+            val encoded=row.optString("thumbnail")
+            if(encoded.isBlank()) preview.setImageResource(android.R.drawable.ic_menu_gallery)
+            else runCatching {
+                val bytes=android.util.Base64.decode(encoded,2)
+                preview.setImageBitmap(BitmapFactory.decodeByteArray(bytes,0,bytes.size))
+            }
+            return
+        }
         images.execute {
             val bmp=runCatching {
                 val con=URL(row.getString("image")).openConnection() as HttpsURLConnection
@@ -275,14 +465,24 @@ class LookSearch(private val a:Activity, private val db:Db, private val profile:
                     BitmapFactory.decodeByteArray(data,0,data.size,opts)
                 } finally { con.disconnect() }
             }.getOrNull()
-            a.runOnUiThread { if(alive()) preview.setImageBitmap(bmp) }
+            a.runOnUiThread { if(alive()){if(bmp!=null) preview.setImageBitmap(bmp) else preview.setImageResource(android.R.drawable.ic_menu_gallery)} }
         }
-        p.label(name+" · "+colour+"\n₹"+price/100.0+" · "+store)
-        if(sizes(row).isNotEmpty()) p.label("Sizes · "+sizes(row).joinToString())
-        p.action("Buy on "+store+" · check size and stock"){
-            runCatching { a.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url))) }.onFailure { message("Cannot open store") }
-        }
-        p.action("I like this"){compare(url)}
+
+    }
+
+    private fun card(p:LinearLayout,row:JSONObject,t:String,rows:List<JSONObject>){
+        row.put("type",t)
+        preview(p,row,195)
+        p.label(row.getString("name")+" · "+price(row)+" · "+row.getString("store"))
+        p.action("View details"){detail(row,rows)}
+        p.action("I like this"){compare(row.getString("url"))}
+    }
+    private fun saveActions(p:LinearLayout,row:JSONObject,t:String){
+        val url=row.getString("url")
+        val name=row.getString("name")
+        val store=row.getString("store")
+        val price=row.getLong("price_paise")
+        val colour=row.getString("colour")
         p.action("Save to wishlist"){
             val saved=db.rows("SELECT url FROM wishlist WHERE profile_id=?",profile.toString())
             if(saved.any { MatchEngine.productKey(it["url"])==row.getString("id") }) message("Already saved")

@@ -124,7 +124,7 @@ def rank(rows,q):
             sizes=p.get('sizes') or []
             if not isinstance(sizes,list) or not p['name'].strip():continue
             value=0.8*score+0.15*(colour.casefold()==q.colour.strip().casefold())+0.05/(1+price/100000)
-            out.append((value,dict(id=key,store=store,url=p['url'],image=image,name=p['name'],price_paise=price,colour=colour,sizes=[str(v) for v in sizes if str(v).strip()])))
+            out.append((value,dict(id=key,store=store,type=q.type,brand=str(p.get('brand') or '')[:80],style_code=str(p.get('style_code') or '')[:80],url=p['url'],image=image,name=p['name'],price_paise=price,colour=colour,sizes=[str(v) for v in sizes if str(v).strip()])))
         except (ValueError,KeyError,TypeError,AttributeError,OverflowError):continue
     ids=set(q.exclude)
     images=set()
@@ -236,6 +236,7 @@ pool=ThreadPoolExecutor(max_workers=3)
 jobs={}
 
 class Compare(BaseModel):
+    size:str=Field(default='',max_length=40)
     url:str=Field(max_length=2048)
 
 def group(source,rows):
@@ -262,7 +263,7 @@ def group(source,rows):
     return dict(same=sorted(same.values(),key=lambda x:x['price_paise'])[:20],
                 similar=sorted(similar.values(),key=lambda x:-x['visual'])[:20])
 
-def compare_worker(job,url):
+def compare_worker(job,url,size=""):
     try:
         product=direct(url)[1]
         endpoint=os.getenv('PRODUCT_RESEARCH_URL','')
@@ -275,6 +276,9 @@ def compare_worker(job,url):
         if data['product_id']!=product or not direct(source['url']) or direct(source['url'])[1]!=product:raise ValueError()
         if not all(isinstance(source.get(k),str) and source[k].strip() for k in ('name','type','image','colour')):raise ValueError()
         if not source['image'].startswith('https://'):raise ValueError()
+        if size:
+            if source.get('size')!=size:source.pop('price_paise',None)
+            source['size']=size
         rows=provider(dict(description={k:source.get(k,'') for k in ('name','type','colour','brand','style_code','size')},
                            image_url=source['image'],similar=True,exclude=[product],complement=False,crop_jpeg=None))
         if not isinstance(rows,list):raise ValueError()
@@ -301,7 +305,7 @@ def compare(q:Compare):
     with lock:
         if len(jobs)>=100 or sum(v['result']['status']=='pending' for v in jobs.values())>=12:raise HTTPException(429,'Try again later')
         jobs[job]=dict(expires=time.monotonic()+1800,ticket=ticket,result=dict(status='pending'))
-    pool.submit(compare_worker,job,q.url)
+    pool.submit(compare_worker,job,q.url,q.size)
     timer=threading.Timer(1801,expire_jobs)
     timer.daemon=True
     timer.start()
@@ -314,3 +318,75 @@ def poll(job:str):
     with lock:
         if job not in jobs:raise HTTPException(410,'Comparison expired')
         return jobs[job]['result']
+
+class Browse(BaseModel):
+    type:str=Field(min_length=1,max_length=60)
+    colour:str=Field(default='',max_length=40)
+    anchor:str=Field(default='',max_length=2048)
+    exclude:list[str]=Field(default_factory=list,max_length=200)
+
+def flipkart(q):
+    import decimal
+    response=httpx.get('https://affiliate-api.flipkart.net/affiliate/search/json',
+        headers={'Fk-Affiliate-Id':os.environ['FLIPKART_ID'],'Fk-Affiliate-Token':os.environ['FLIPKART_TOKEN']},
+        params={'query':(q.colour+' '+q.type).strip(),'resultCount':10},timeout=12)
+    response.raise_for_status()
+    rows=[]
+    for item in response.json()['productInfoList'][:10]:
+        try:
+            p=item['productBaseInfo']['productAttributes']
+            price=p['sellingPrice']
+            if p.get('inStock') is not True or price.get('currency')!='INR':continue
+            amount=int(decimal.Decimal(str(price['amount']))*100)
+            u=urlsplit(p['productUrl'])
+            if u.hostname not in ('dl.flipkart.com','www.flipkart.com','flipkart.com') or u.scheme not in ('http','https'):continue
+            url=u._replace(scheme='https',netloc='www.flipkart.com',path=u.path.removeprefix('/dl')).geturl()
+            store,key=direct(url)
+            image=p['imageUrls'].get('400x400') or p['imageUrls']['275x275']
+            host=urlsplit(image).hostname or ''
+            if not host.endswith(('.flixcart.com','.flipkart.com')):continue
+            image=urlsplit(image)._replace(scheme='https').geturl()
+            name=p['title'].strip()
+            if not name or not 0<amount<=999999999:continue
+            rows.append(dict(id=key,url=url,store=store,image=image,name=name,price_paise=amount,
+                brand=str(p.get('productBrand') or ''),colour=str(p.get('color') or ''),type=q.type,
+                sizes=[str(p['size'])] if p.get('size') else [],keyword=True))
+        except (TypeError,KeyError,ValueError,AttributeError,decimal.InvalidOperation,OverflowError):continue
+    return rows
+
+@app.post('/catalog')
+def catalog(q:Browse):
+    if not q.type.strip():raise HTTPException(422,'Enter a garment type')
+    excluded=set(q.exclude)
+    if q.anchor:
+        anchor=direct(q.anchor)
+        if not anchor:raise HTTPException(422,'Invalid product link')
+        excluded.add(anchor[1])
+    tasks={}
+    if os.getenv('FLIPKART_ID') and os.getenv('FLIPKART_TOKEN'):
+        tasks['Flipkart']=pool.submit(flipkart,q)
+    if os.getenv('PRODUCT_SEARCH_URL','').startswith('https://'):
+        payload=dict(description=dict(type=q.type,colour=q.colour),crop_jpeg=None,similar=True,
+                     anchor_id=direct(q.anchor)[1] if q.anchor else None,exclude=list(excluded),complement=False)
+        tasks['Catalogue']=pool.submit(provider,payload)
+    if not tasks:raise HTTPException(503,'Store access is not configured. Browse saved items instead.')
+    products=[]
+    failed=[]
+    images=set()
+    for label in ('Catalogue','Flipkart'):
+        if label not in tasks:continue
+        try:
+            rows=tasks[label].result(timeout=35)
+            if not isinstance(rows,list):raise ValueError()
+            if label=='Catalogue':
+                rows=rank([p for p in rows if isinstance(p,dict) and p.get('in_stock') is not False],
+                          Query(index=0,type=q.type,colour=q.colour or 'any',similar=True,exclude=list(excluded)))
+            for row in rows:
+                img=row['image'].split('?')[0]
+                if row['id'] in excluded or img in images:continue
+                excluded.add(row['id'])
+                images.add(img)
+                products.append(row)
+        except (httpx.HTTPError,KeyError,TypeError,ValueError,AttributeError,TimeoutError):failed.append(label)
+    if len(failed)==len(tasks):raise HTTPException(502,'Store search unavailable. Check provider access.')
+    return dict(products=products,unavailable=failed)

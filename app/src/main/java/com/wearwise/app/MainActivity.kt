@@ -120,6 +120,7 @@ class MainActivity:Activity(){
   text(hero,"Your style, your way",27,true).setTextColor(Color.WHITE)
   text(hero,"Build looks from your wardrobe or discover something new.",15).setTextColor(Color.rgb(225,238,230))
   btn(hero,"Add a clothing photo"){editing=null;photo=null;pendingPhotos.clear();show("Add")};(hero.getChildAt(hero.childCount-1) as Button).apply{background=shape(sand,12);setTextColor(ink)}
+  btn(body,"Style finder"){LookSearch(this,db,profile).shop()}
   btn(body,"Ask WearWise"){askWearWise()}
   val r=horizontal(body)
   choiceTile(r,"Your wardrobe","${items().size} clothing items",soft){show("Wardrobe")}

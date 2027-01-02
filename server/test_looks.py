@@ -102,4 +102,24 @@ class SearchTests(unittest.TestCase):
             for change in [dict(size='L'),dict(brand=''),dict(colour='green'),dict(style_code='')]:
                 self.assertFalse(api.group(source,[{**offer,**change}])['same'])
 
+    def test_catalog(self):
+        body=dict(type='shirt',colour='navy')
+        attrs=dict(title='Navy shirt',sellingPrice=dict(amount=749.50,currency='INR'),inStock=True,
+            productUrl='http://dl.flipkart.com/dl/navy/p/itm12?pid=abc',color='navy',size='M',
+            imageUrls={'400x400':'https://img.flixcart.com/shirt.jpg'})
+        response=api.httpx.Response(200,request=api.httpx.Request('GET','https://fixture.example'),
+            json={'productInfoList':[{'productBaseInfo':{'productAttributes':attrs}}]*2})
+        with patch.dict(api.os.environ,FLIPKART_ID='test',FLIPKART_TOKEN='test',PRODUCT_SEARCH_URL='https://fixture.example'),patch.object(api.httpx,'get',return_value=response) as get,patch.object(api,'provider',return_value=[self.row]):
+            rows=self.client.post('/catalog',json=body).json()['products']
+            self.assertEqual(len(rows),2)
+            self.assertEqual(rows[1]['price_paise'],74950)
+            self.assertEqual(rows[1]['sizes'],['M'])
+            self.assertTrue(rows[1]['keyword'])
+            self.assertEqual(get.call_args.kwargs['params']['query'],'navy shirt')
+            self.assertEqual(self.client.post('/catalog',json=dict(body,anchor=self.row['url'],exclude=['Flipkart/itm12'])).json()['products'],[])
+            get.side_effect=api.httpx.ConnectError('offline')
+            result=self.client.post('/catalog',json=body).json()
+            self.assertEqual(result['unavailable'],['Flipkart'])
+            self.assertEqual(len(result['products']),1)
+
 if __name__=='__main__':unittest.main()

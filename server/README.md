@@ -25,3 +25,9 @@ Configure PRODUCT_RESEARCH_URL as a trusted HTTPS POST adapter using PRODUCT_TOK
 POST /compare accepts url and returns HTTP 202 with id and a private ticket. GET /compare/{id} with Bearer ticket returns pending, failed or ready with same and similar arrays. Jobs live up to 30 minutes in memory and are lost on restart. Android schedules network polling, stores the last 10 finished results per local profile until cleared and requests notification permission on Android 13+. Pending checks do not survive a device reboot.
 
 POST /research accepts url and optional reviews. Pasted reviews skip the catalogue lookup. REVIEW_MODEL defaults to VISION_MODEL and must support JSON schema output. Only selected source excerpts are returned for highlights. Optional provider offers require the same variant_id as the root record plus url, price_paise and in_stock. No account signup or paid service is included.
+
+## In-app browsing
+
+POST /catalog takes type, colour and optional anchor (direct URL) and exclude (IDs). The server fans out to configured sources. Set FLIPKART_ID and FLIPKART_TOKEN only in the server environment for approved Flipkart affiliate access. The documented keyword endpoint is separate from visual ranking. Keyword results are labelled, not used as verified identity. PRODUCT_SEARCH_URL can also provide related products via anchor_id. Include brand, style_code, type, colour, sizes, URL, image and price for each style option. Variant switching requires distinct product IDs. For /compare an optional size limits the same-product group. The retailer confirms final stock, size and price.
+
+Reference https://affiliate.flipkart.com/api-docs/af_prod_ref.html . Verify account eligibility and production responses before launch. No partner token is packaged in Android. Tests mock the upstream HTTP services.
