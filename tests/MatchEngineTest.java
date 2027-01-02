@@ -1,6 +1,29 @@
 import com.wearwise.app.MatchEngine;
 public class MatchEngineTest {
  public static void main(String[] args){
+  var learner=new MatchEngine.GarmentLearner();
+  java.util.function.IntFunction<byte[]> patterned=shift->{
+   int[] px=new int[1024];
+   for(int y=0;y<32;y++)for(int x=0;x<32;x++){
+    int xx=shift<0?31-x:x;
+    int base=xx<10||y<5?180:30;
+    px[y*32+x]=(base+Math.abs(shift))*0x010101;
+   }
+   return MatchEngine.GarmentLearner.describe(px);
+  };
+  byte[] held=patterned.apply(-4);
+  learner.teach(patterned.apply(0),"Top");
+  learner.teach(patterned.apply(0),"Top");
+  assert learner.predict(held).isEmpty();
+  learner.teach(patterned.apply(10),"Top");
+  assert learner.predict(held).equals("Top");
+  assert learner.predict(patterned.apply(70)).isEmpty();
+  assert learner.predict(new byte[224]).isEmpty();
+  assert learner.predict(new byte[20]).isEmpty();
+  learner.teach(patterned.apply(5),"Bottom");
+  assert learner.predict(held).isEmpty();
+  System.out.println("PASS: learning, mirrored holdout, sparse, duplicate, unclear and conflicting examples");
+
   assert MatchEngine.productKey("https://www.myntra.com/shirts/test/123456/buy?x=y").equals("Myntra/123456");
   assert MatchEngine.productKey("https://www.amazon.in/dp/B123456789?tag=x").equals(MatchEngine.productKey("https://amazon.in/abc/dp/B123456789"));
   assert MatchEngine.productKey("https://www.flipkart.com/shirt/p/itm123?pid=ABC").equals("Flipkart/itm123");

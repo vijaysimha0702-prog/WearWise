@@ -4,7 +4,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.content.ContentValues
 
-class Db(context:Context):SQLiteOpenHelper(context,"wearwise.db",null,4){
+class Db(context:Context):SQLiteOpenHelper(context,"wearwise.db",null,5){
  override fun onConfigure(db:SQLiteDatabase){db.setForeignKeyConstraintsEnabled(true)}
  override fun onCreate(db:SQLiteDatabase){
   db.execSQL("CREATE TABLE profiles(id INTEGER PRIMARY KEY, name TEXT NOT NULL, audience TEXT NOT NULL, size TEXT NOT NULL DEFAULT '', style TEXT NOT NULL DEFAULT '', budget INTEGER NOT NULL DEFAULT 2000, colors TEXT NOT NULL DEFAULT '', brands TEXT NOT NULL DEFAULT '')")
@@ -17,12 +17,14 @@ class Db(context:Context):SQLiteOpenHelper(context,"wearwise.db",null,4){
   migrateV2(db)
   migrateV3(db)
   migrateV4(db)
+  migrateV5(db)
  }
  override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int){
-  require(oldVersion in 1..3&&newVersion==4){"Unsupported database migration"}
+  require(oldVersion in 1..4&&newVersion==5){"Unsupported database migration"}
   if(oldVersion<2)migrateV2(db)
   if(oldVersion<3)migrateV3(db)
-  migrateV4(db)
+  if(oldVersion<4)migrateV4(db)
+  migrateV5(db)
  }
  private fun migrateV2(db:SQLiteDatabase){
   db.execSQL("ALTER TABLE profiles ADD COLUMN measurements TEXT NOT NULL DEFAULT ''")
@@ -41,6 +43,9 @@ class Db(context:Context):SQLiteOpenHelper(context,"wearwise.db",null,4){
  }
  private fun migrateV4(db:SQLiteDatabase){
   db.execSQL("CREATE TABLE product_photos(id INTEGER PRIMARY KEY REFERENCES wishlist(id) ON DELETE CASCADE, fingerprint TEXT NOT NULL, category TEXT NOT NULL, features TEXT NOT NULL, thumbnail TEXT NOT NULL)")
+ }
+ private fun migrateV5(db:SQLiteDatabase){
+  db.execSQL("CREATE TABLE training_examples(id INTEGER PRIMARY KEY, profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, fingerprint TEXT NOT NULL, features TEXT NOT NULL, category TEXT NOT NULL, label TEXT NOT NULL, color TEXT NOT NULL, UNIQUE(profile_id,fingerprint))")
  }
  fun insert(table:String,vararg fields:Pair<String,Any?>):Long= writableDatabase.insertOrThrow(table,null,values(*fields))
  fun update(table:String,id:Long,vararg fields:Pair<String,Any?>){writableDatabase.update(table,values(*fields),"id=?",arrayOf(id.toString()))}

@@ -1,7 +1,7 @@
 import sqlite3, pathlib, re, tempfile
 source=(pathlib.Path(__file__).parents[1]/'app/src/main/java/com/wearwise/app/Db.kt').read_text()
 statements=re.findall(r'db\.execSQL\("([^"]+)"\)',source)
-assert len(statements)==19, statements
+assert len(statements)==20, statements
 with tempfile.TemporaryDirectory() as directory:
  path=pathlib.Path(directory)/'test.db'
  db=sqlite3.connect(path);db.execute('PRAGMA foreign_keys=ON')
@@ -26,6 +26,10 @@ with tempfile.TemporaryDirectory() as directory:
  db.execute(statements[18])
  db.execute("INSERT INTO product_photos VALUES(1,'sample','Footwear','rgb','image')")
  assert db.execute("SELECT count(*) FROM wishlist w JOIN product_photos p ON p.id=w.id WHERE profile_id=2").fetchone()[0]==0
+ db.execute(statements[19])
+ db.execute("INSERT INTO training_examples VALUES(1,1,'a','vec','Top','Shirt','Navy')")
+ db.execute("INSERT INTO training_examples VALUES(2,2,'a','vec','Bottom','Jeans','Blue')")
+ db.execute("UPDATE training_examples SET label='Tee' WHERE profile_id=1 AND fingerprint='a'")
  db.commit();db.close()
  db=sqlite3.connect(path);db.execute('PRAGMA foreign_keys=ON')
  assert db.execute("SELECT COUNT(*) FROM garments WHERE profile_id=1").fetchone()[0]==3
@@ -38,6 +42,7 @@ with tempfile.TemporaryDirectory() as directory:
  db.execute("DELETE FROM garments WHERE id=1")
  assert db.execute("SELECT anchor_id FROM outfits WHERE id=1").fetchone()[0] is None
  db.execute("DELETE FROM profiles WHERE id=1")
+ assert db.execute("SELECT profile_id, label FROM training_examples").fetchall()==[(2,'Jeans')]
  for table in ['outfits','wear_history','shopping','wishlist','product_photos']:
   assert db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]==0
  assert db.execute("SELECT COUNT(*) FROM garments").fetchone()[0]==1

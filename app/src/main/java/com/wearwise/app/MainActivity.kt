@@ -198,8 +198,33 @@ class MainActivity:Activity(){
     val row=LinearLayout(this);parent.addView(row)
     retailers.forEach{r->row.addView(Button(this).apply{text=r;isAllCaps=false;textSize=12f;setTextColor(Color.WHITE);background=shape(green,10);setOnClickListener{openShop(r,query)}},LinearLayout.LayoutParams(0,dp(44),1f).apply{marginEnd=dp(3)})}
    }
+   var learnedHint=""
+   var learnedKey=""
+   fun descriptor(bitmap:Bitmap):ByteArray{
+    val pixels=IntArray(1024)
+    Bitmap.createScaledBitmap(bitmap,32,32,true).getPixels(pixels,0,32,0,0,32,32)
+    return MatchEngine.GarmentLearner.describe(pixels)
+   }
    fun selectPiece(i:Int){
     active=i;val piece=available[i];garment=piece.title;category=piece.category;shade=detectColor(piece.bitmap)
+    learnedKey=photoKey(piece.bitmap)
+    learnedHint=""
+    val exact=db.rows("SELECT label,category,color FROM training_examples WHERE profile_id=? AND fingerprint=?",profile.toString(),learnedKey).firstOrNull()
+    if(exact!=null){
+     garment=exact.getValue("label");category=exact.getValue("category");shade=exact.getValue("color")
+     learnedHint="Remembered from your correction on this crop"
+    }else{
+     val learner=MatchEngine.GarmentLearner()
+     db.rows("SELECT category,features FROM training_examples WHERE profile_id=? ORDER BY id DESC LIMIT 300",profile.toString()).forEach{example->
+      runCatching{learner.teach(android.util.Base64.decode(example.getValue("features"),2),example.getValue("category"))}
+     }
+     val guess=learner.predict(descriptor(piece.bitmap))
+     if(guess in categories){
+      if(guess!=category)garment=guess
+      category=guess
+      learnedHint="Suggested from similar examples you taught WearWise"
+     }
+    }
     reviewed[i]?.let{garment=it.first;category=it.second;shade=it.third}
    }
    fun draw(){
@@ -218,6 +243,12 @@ class MainActivity:Activity(){
     }
     text(result,"$shade $garment",19,true)
     text(result,if(active in reviewed)"Confirmed for this photo" else source.detail,12)
+    if(active !in reviewed && learnedHint.isNotEmpty()){
+     text(result,learnedHint,14)
+     btn(result,"Use this suggestion"){
+      reviewed[active]=Triple(garment,category,shade);draw()
+     }
+    }
     btn(result,"Select area in original photo"){
      selectArea(captured){crop->
       val manual=OutfitPhotoAnalyzer.Piece("Selected area","",crop,"Choose the type of clothing inside your selection.")
@@ -254,6 +285,16 @@ class MainActivity:Activity(){
      }.show()
     }
     if(active !in reviewed)return
+    val teaching=text(result,"Teach this profile with the selected crop. Visual features and labels stay on this phone.",13)
+    btn(result,"Teach WearWise"){
+     val vector=android.util.Base64.encodeToString(descriptor(source.bitmap),2)
+     try{
+      db.writableDatabase.execSQL("INSERT OR REPLACE INTO training_examples(profile_id,fingerprint,features,category,label,color) VALUES(?,?,?,?,?,?)",
+       arrayOf<Any>(profile,learnedKey,vector,category,garment,shade))
+      teaching.text="Learned on this device · $shade $garment. Teach another photo of the same category for similar suggestions."
+     }catch(e:android.database.SQLException){toast("Could not save this example")}
+    }
+    result.removeView(teaching);result.addView(teaching)
     text(result,"Recommended matching outfit",22,true)
     text(result,"Choose an occasion",12)
     val choice=pick(result,occasions,event)
@@ -378,6 +419,11 @@ class MainActivity:Activity(){
    .filter{seen.add(MatchEngine.productKey(it.getValue("url")))&&photos.add(it.getValue("fingerprint"))}
   val extra=LinearLayout(this).apply{orientation=1};parent.addView(extra)
   var index=0
+  val closest=others.firstOrNull()
+  if(same.isEmpty() && closest!=null && MatchEngine.photoDistance(sample,android.util.Base64.decode(closest.getValue("features"),2))<=192L*20*20){
+   text(parent,"Closest saved photo · verify the product",15,true)
+   product(closest);index++
+  }
   btn(parent,"Show similar saved products"){
    extra.removeAllViews()
    if(index>=others.size)text(extra,"No more unique saved products in this category.",14)
@@ -641,6 +687,17 @@ class MainActivity:Activity(){
   text(body,"My account",24,true);val release=panel();text(release,"App version",20,true);text(release,"WearWise "+updater.version()+" · "+updater.channel(),14);btn(release,"Check for updates"){updater.check()};text(body,"Family profiles",22,true);val cloudPanel=panel();text(cloudPanel,"Cloud database",20,true);text(cloudPanel,cloud.status(),14);btn(cloudPanel,"Manage cloud sync"){cloud.open()};db.rows("SELECT * FROM profiles ORDER BY id").forEach{p->btn(body,p["name"]+" · "+p["audience"]){profile=p["id"]!!.toLong();getPreferences(0).edit().putLong("profile",profile).apply();show("Profile")}}
   val p=panel();val f=currentProfile();text(p,"Edit selected profile",20,true);val name=field(p,"Name",f["name"].orEmpty());val audience=pick(p,listOf("Adult","Men","Women","Teenager","Child"),f["audience"].orEmpty());val size=field(p,"Clothing sizes",f["size"].orEmpty());val style=field(p,"Preferred style",f["style"].orEmpty());val budget=field(p,"Budget in rupees",f["budget"].orEmpty()).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER};val colors=field(p,"Favourite colours",f["colors"].orEmpty());val brands=field(p,"Favourite brands",f["brands"].orEmpty());val measurements=field(p,"Measurements (optional)",f["measurements"].orEmpty());val tone=field(p,"Skin tone (optional)",f["skin_tone"].orEmpty());val preferences=field(p,"Clothing preferences",f["preferences"].orEmpty());val climate=field(p,"Climate preferences",f["climate"].orEmpty());text(p,"Measurements, skin tone and climate are stored on this device only.",13);btn(p,"Save profile"){val amount=budget.text.toString().toIntOrNull();if(name.text.isBlank()||amount==null||amount<0){toast("Check name and budget");return@btn};db.update("profiles",profile,"name" to name.text.toString().trim(),"audience" to audience.selectedItem.toString(),"size" to size.text.toString(),"style" to style.text.toString(),"budget" to amount,"colors" to colors.text.toString(),"brands" to brands.text.toString(),"measurements" to measurements.text.toString(),"skin_tone" to tone.text.toString(),"preferences" to preferences.text.toString(),"climate" to climate.text.toString());show("Profile")}
   btn(body,"Add family profile"){val input=EditText(this).apply{hint="Profile name"};AlertDialog.Builder(this).setTitle("New local profile").setMessage("Manage children's profiles as a parent or guardian. Photos stay on the device. Cloud sync is optional and requires guardian consent.").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Create"){_,_->if(input.text.isNotBlank()){profile=db.insert("profiles","name" to input.text.toString().trim(),"audience" to "Adult");getPreferences(0).edit().putLong("profile",profile).apply();show("Profile")}}.show()}
+  val local=panel()
+  text(local,"Garment learning",19,true)
+  val counts=db.rows("SELECT category,COUNT(*) AS n FROM training_examples WHERE profile_id=? GROUP BY category",profile.toString())
+  text(local,"Confirm a garment and tap Teach WearWise. Similar suggestions use up to 300 recent samples in this profile.",14)
+  counts.forEach{row->text(local,row.getValue("category")+" · "+row.getValue("n"),14)}
+  if(counts.isNotEmpty())btn(local,"Clear learned examples"){
+   AlertDialog.Builder(this).setTitle("Clear this profile’s training examples?").setMessage("Your wardrobe, photos and wishlist will stay unchanged.").setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->
+    db.writableDatabase.delete("training_examples","profile_id=?",arrayOf(profile.toString()))
+    show("Profile")
+   }.show()
+  }
   if(profile!=1L)btn(body,"Delete this family profile"){AlertDialog.Builder(this).setTitle("Delete this profile and its data?").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->val photos=items().mapNotNull{it["photo"]};db.delete("profiles",profile);photos.filter{it.isNotBlank()}.forEach{File(it).delete()};profile=1;getPreferences(0).edit().putLong("profile",1).apply();show("Profile")}.show()}
  }
  @Deprecated("Legacy back") override fun onBackPressed(){if(screen=="Home")super.onBackPressed() else show("Home")}

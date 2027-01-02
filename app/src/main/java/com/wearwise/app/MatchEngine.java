@@ -146,6 +146,81 @@ public final class MatchEngine {
   var matcher=java.util.regex.Pattern.compile(pattern).matcher(path);
   return matcher.find()?store+"/"+matcher.group(1).toLowerCase(Locale.ROOT):"";
  }
+
+ /** Local, distance-weighted k-nearest neighbours. Features are RGB cells
+  * followed by horizontal and vertical texture energy in each 4x4 region.
+  * An ambiguous neighbourhood must not silently override the detector. */
+ public static final class GarmentLearner {
+  private final List<byte[]> vectors=new ArrayList<>();
+  private final List<String> labels=new ArrayList<>();
+  public static byte[] describe(int[] pixels){
+   if(pixels.length!=32*32)throw new IllegalArgumentException("Expected 32x32 RGB");
+   int[] sums=new int[224];
+   for(int y=0;y<32;y++)for(int x=0;x<32;x++){
+    int i=y*32+x, cell=(y/4*8+x/4)*3, block=192+(y/8*4+x/8)*2;
+    for(int c=0;c<3;c++){
+     int shift=16-8*c;
+     int value=(pixels[i]>>>shift)&255;
+     sums[cell+c]+=value;
+     if(x>0)sums[block]+=Math.abs(value-((pixels[i-1]>>>shift)&255));
+     if(y>0)sums[block+1]+=Math.abs(value-((pixels[i-32]>>>shift)&255));
+    }
+   }
+   byte[] out=new byte[224];
+   for(int i=0;i<224;i++)out[i]=(byte)(sums[i]/(i<192?16:192));
+   return out;
+  }
+  public void teach(byte[] vector,String category){
+   if(vector.length!=224 || category==null || category.trim().isEmpty())return;
+   for(int i=0;i<vectors.size();i++){
+    if(Arrays.equals(vector,vectors.get(i))){
+     if(!category.equals(labels.get(i)))labels.set(i,"");
+     return;
+    }
+   }
+   vectors.add(vector.clone());labels.add(category);
+  }
+  private static double distance(byte[] a,byte[] b,boolean mirror){
+   double sum=0,weights=0;
+   for(int i=0;i<224;i++){
+    int j=i;
+    if(mirror)j=i<192?i+3*(7-2*(i/3%8)):i+2*(3-2*((i-192)/2%4));
+    double diff=(a[i]&255)-(b[j]&255);
+    int x=i/3%8,y=i/24;
+    int weight=i>=192?6:(x>=2&&x<=5&&y>=1&&y<=6?3:1);
+    sum+=weight*diff*diff;weights+=weight;
+   }
+   return Math.sqrt(sum/weights);
+  }
+  public String predict(byte[] query){
+   if(query.length!=224)return "";
+   int lo=255,hi=0;
+   for(int i=0;i<192;i+=3){
+    int lum=((query[i]&255)+2*(query[i+1]&255)+(query[i+2]&255))/4;
+    lo=Math.min(lo,lum);hi=Math.max(hi,lum);
+   }
+   if(hi-lo<18)return "";
+   double[] nearest={36,36,36,36,36};
+   String[] votes={"","","","",""};
+   for(int i=0;i<vectors.size();i++){
+    byte[] v=vectors.get(i);
+    double d=Math.min(distance(query,v,false),distance(query,v,true));
+    for(int k=0;k<5;k++)if(d<nearest[k]){
+     for(int j=4;j>k;j--){nearest[j]=nearest[j-1];votes[j]=votes[j-1];}
+     nearest[k]=d;votes[k]=labels.get(i);break;
+    }
+   }
+   if(nearest[0]>24||votes[0].isEmpty())return "";
+   double total=0,agree=0;
+   int count=0;
+   for(int k=0;k<5&&nearest[k]<36;k++){
+    double weight=1/(8+nearest[k]);total+=weight;
+    if(votes[0].equals(votes[k])){agree+=weight;count++;}
+    else if(nearest[k]-nearest[0]<4)return "";
+   }
+   return count>=2 && agree>=0.75*total?votes[0]:"";
+  }
+ }
  private MatchEngine(){}
 }
 
